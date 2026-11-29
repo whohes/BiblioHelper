@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(BiblioHelper
-    VERSION 1.1.0
+    VERSION 1.1.1
     DESCRIPTION "Учёт книжного фонда поверх Excel-файлов"
     LANGUAGES C CXX)
 

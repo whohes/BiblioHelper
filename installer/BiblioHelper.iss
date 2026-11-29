@@ -1,5 +1,5 @@
 ; Установщик BiblioHelper (Inno Setup 6).
-; Сборка: iscc /DAppVersion=1.1.0 /DSourceDir=..\dist installer\BiblioHelper.iss
+; Сборка: iscc /DAppVersion=1.1.1 /DSourceDir=..\dist installer\BiblioHelper.iss
 ;
 ; Устанавливает для текущего пользователя, без прав администратора, в
 ; %LOCALAPPDATA%\Programs\BiblioHelper. Вопросов не задаёт: «Далее» → «Завершить».
@@ -70,15 +70,22 @@ Name: "{autoprograms}\BiblioHelper"; Filename: "{app}\BiblioHelper.exe"; Comment
 Name: "{autodesktop}\BiblioHelper"; Filename: "{app}\BiblioHelper.exe"; Comment: "Учёт книжного фонда"
 
 [Registry]
-; «Открыть с помощью → BiblioHelper» для .xlsx, .xls и .csv (только для этого пользователя).
-; Программа по умолчанию для Excel-файлов не меняется.
-Root: HKCU; Subkey: "Software\Classes\BiblioHelper.Fund"; ValueType: string; ValueData: "Книжный фонд"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\BiblioHelper.Fund\DefaultIcon"; ValueType: string; ValueData: """{app}\BiblioHelper.exe"",0"
-Root: HKCU; Subkey: "Software\Classes\BiblioHelper.Fund\shell\open\command"; ValueType: string; ValueData: """{app}\BiblioHelper.exe"" ""%1"""
-Root: HKCU; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: string; ValueName: "BiblioHelper.Fund"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Classes\.xls\OpenWithProgids"; ValueType: string; ValueName: "BiblioHelper.Fund"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: string; ValueName: "BiblioHelper.Fund"; ValueData: ""; Flags: uninsdeletevalue
+; BiblioHelper появляется в «Открыть с помощью → Выбрать программу» для .xlsx, .xls и .csv
+; (только для этого пользователя). Программа по умолчанию для Excel-файлов не меняется.
+;
+; Своих ProgID в OpenWithProgids больше не регистрируем: Windows 8/10/11 после этого
+; показывает окно «Как вы хотите открыть этот файл?» с BiblioHelper наверху и галочкой
+; «Всегда использовать», и одно нажатие «ОК» делало программу главной для всех таблиц.
+; Записи от версий до 1.1.1 убираем при установке.
+Root: HKCU; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: none; ValueName: "BiblioHelper.Fund"; Flags: deletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Classes\.xls\OpenWithProgids"; ValueType: none; ValueName: "BiblioHelper.Fund"; Flags: deletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: none; ValueName: "BiblioHelper.Fund"; Flags: deletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Classes\BiblioHelper.Fund"; ValueType: none; Flags: deletekey dontcreatekey
+; Регистрация самой программы: так она есть в списке «Выбрать программу», но ничего не
+; перехватывает. Ключ пересоздаётся целиком, чтобы не осталось старых значений.
+Root: HKCU; Subkey: "Software\Classes\Applications\BiblioHelper.exe"; ValueType: none; Flags: deletekey dontcreatekey
 Root: HKCU; Subkey: "Software\Classes\Applications\BiblioHelper.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "BiblioHelper"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\BiblioHelper.exe\DefaultIcon"; ValueType: string; ValueData: """{app}\BiblioHelper.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\Applications\BiblioHelper.exe\shell\open\command"; ValueType: string; ValueData: """{app}\BiblioHelper.exe"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\Applications\BiblioHelper.exe\SupportedTypes"; ValueType: string; ValueName: ".xlsx"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\Applications\BiblioHelper.exe\SupportedTypes"; ValueType: string; ValueName: ".xls"; ValueData: ""
@@ -103,4 +110,56 @@ begin
     I := I + 1;
   end;
   Result := True;
+end;
+
+// --- Возврат Excel-файлов их прежней программе ------------------------------
+//
+// Если BiblioHelper стал программой по умолчанию для .xlsx/.xls/.csv (через
+// «Всегда использовать» в окне выбора программы), Windows хранит этот выбор в
+// HKCU\...\Explorer\FileExts\<расширение>\UserChoice. Удаляем этот ключ, только
+// если он указывает на BiblioHelper: тогда файл снова открывается тем, что было
+// до этого (обычно Excel). Чужой выбор (Excel, LibreOffice) не трогаем.
+
+const
+  FileExtsKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\';
+
+function PointsToUs(const Value: String): Boolean;
+begin
+  Result := Pos('bibliohelper', LowerCase(Value)) > 0;
+end;
+
+procedure ReleaseExtension(const Ext: String);
+var
+  Value: String;
+begin
+  // Выбор «Всегда использовать» (Windows 7 и новее).
+  if RegQueryStringValue(HKCU, FileExtsKey + Ext + '\UserChoice', 'Progid', Value) and PointsToUs(Value) then
+  begin
+    if not RegDeleteKeyIncludingSubkeys(HKCU, FileExtsKey + Ext + '\UserChoice') then
+      Log('Не удалось убрать UserChoice для ' + Ext);
+  end;
+  // На всякий случай: прямое назначение расширению нашего ProgID.
+  if RegQueryStringValue(HKCU, 'Software\Classes\' + Ext, '', Value) and PointsToUs(Value) then
+    RegDeleteValue(HKCU, 'Software\Classes\' + Ext, '');
+  // Наша строка в «Открыть с помощью» от старых версий (OpenWithProgids в FileExts).
+  RegDeleteValue(HKCU, FileExtsKey + Ext + '\OpenWithProgids', 'BiblioHelper.Fund');
+end;
+
+procedure ReleaseExcelFiles();
+begin
+  ReleaseExtension('.xlsx');
+  ReleaseExtension('.xls');
+  ReleaseExtension('.csv');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    ReleaseExcelFiles();
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    ReleaseExcelFiles();
 end;
