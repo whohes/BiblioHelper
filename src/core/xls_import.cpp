@@ -152,7 +152,7 @@ bool XlsImport::writeXlsx(const QVector<Sheet> &sheets, const QString &path, QSt
     if (!sheets.isEmpty())
         doc.selectSheet(doc.sheetNames().first());
     if (!doc.saveAs(path)) {
-        setError(error, QStringLiteral("Не удалось записать рабочую копию: %1").arg(path));
+        setError(error, QStringLiteral("Не удалось записать файл: %1").arg(path));
         return false;
     }
     return true;

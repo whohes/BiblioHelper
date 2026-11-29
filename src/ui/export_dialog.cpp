@@ -49,7 +49,7 @@ ExportDialog::ExportDialog(const core::FundSheet &sheet, const Counts &counts, S
     layout->setSpacing(12);
 
     auto *intro = new QLabel(QStringLiteral("Программа сохранит выбранные строки и столбцы в отдельный файл. "
-                                            "Рабочая копия фонда не меняется."),
+                                            "Сам файл фонда не меняется."),
                              this);
     intro->setWordWrap(true);
     intro->setMinimumHeight(intro->heightForWidth(minimumWidth() - 24));

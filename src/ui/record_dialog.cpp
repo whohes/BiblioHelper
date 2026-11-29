@@ -49,7 +49,7 @@ RecordDialog::RecordDialog(const core::FundSheet &sheet, const QVector<QVariant>
     layout->setSpacing(12);
 
     auto *intro = new QLabel(excelRow > 0
-                                 ? QStringLiteral("Строка %1 в Excel. Изменения попадут в рабочую копию после «Сохранить» в главном окне.")
+                                 ? QStringLiteral("Строка %1 в Excel. Изменения попадут в файл после «Сохранить» в главном окне.")
                                        .arg(excelRow)
                                  : QStringLiteral("Книга добавится в конец списка. В Excel она попадёт после «Сохранить» в главном окне."),
                              this);
