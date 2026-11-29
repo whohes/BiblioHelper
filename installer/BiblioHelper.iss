@@ -1,5 +1,5 @@
 ; Установщик BiblioHelper (Inno Setup 6).
-; Сборка: iscc /DAppVersion=1.0.0 /DSourceDir=..\dist installer\BiblioHelper.iss
+; Сборка: iscc /DAppVersion=1.1.0 /DSourceDir=..\dist installer\BiblioHelper.iss
 ;
 ; Устанавливает для текущего пользователя, без прав администратора, в
 ; %LOCALAPPDATA%\Programs\BiblioHelper. Вопросов не задаёт: «Далее» → «Завершить».
