@@ -78,6 +78,8 @@ add_executable(BiblioHelper WIN32
     ui/record_dialog.cpp
     ui/withdraw_dialog.h
     ui/withdraw_dialog.cpp
+    ui/write_off_dialog.h
+    ui/write_off_dialog.cpp
     ui/main_window.h
     ui/main_window.cpp
     resources/resources.qrc

@@ -16,6 +16,7 @@ const char kKeepBackups[] = "settings/keepSaveBackups";
 const char kOfferBooks[] = "settings/offerBookGroups";
 const char kCheckUpdates[] = "settings/checkUpdates";
 const char kLastUpdateCheck[] = "updates/lastCheck";
+const char kLibraryName[] = "settings/libraryName";
 
 } // namespace
 
@@ -91,6 +92,20 @@ QDate lastUpdateCheck()
 void setLastUpdateCheck(const QDate &date)
 {
     QSettings().setValue(QLatin1String(kLastUpdateCheck), date.toString(Qt::ISODate));
+}
+
+QString libraryName()
+{
+    return QSettings().value(QLatin1String(kLibraryName)).toString().simplified();
+}
+
+void setLibraryName(const QString &name)
+{
+    QSettings settings;
+    if (name.simplified().isEmpty())
+        settings.remove(QLatin1String(kLibraryName));
+    else
+        settings.setValue(QLatin1String(kLibraryName), name.simplified());
 }
 
 QString supportEmail()

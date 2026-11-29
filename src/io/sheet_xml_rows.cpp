@@ -596,7 +596,7 @@ void setAttr(pugi::xml_node node, const char *name, const char *value)
 
 } // namespace
 
-void setReportLayout(pugi::xml_node worksheet, int headerRow, const QString &filterRef)
+void setReportLayout(pugi::xml_node worksheet, int headerRow, const QString &filterRef, bool landscape)
 {
     // Уместить по ширине страницы.
     pugi::xml_node sheetPr = worksheet.child("sheetPr");
@@ -651,7 +651,7 @@ void setReportLayout(pugi::xml_node worksheet, int headerRow, const QString &fil
                                         {"sheetData", "autoFilter", "mergeCells", "conditionalFormatting",
                                          "dataValidations", "hyperlinks", "printOptions", "pageMargins"});
     setAttr(setup, "paperSize", "9");  // A4
-    setAttr(setup, "orientation", "landscape");
+    setAttr(setup, "orientation", landscape ? "landscape" : "portrait");
     setAttr(setup, "fitToWidth", "1");
     setAttr(setup, "fitToHeight", "0");
 }
