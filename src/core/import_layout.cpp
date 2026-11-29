@@ -28,6 +28,7 @@ const RoleInfo kRoles[] = {
     {ColumnRole::Year, "year", "Год выпуска"},
     {ColumnRole::Department, "department", "Отдел / шифр"},
     {ColumnRole::Mark, "mark", "Пометка о наличии"},
+    {ColumnRole::Note, "note", "Поле для примечаний"},
     {ColumnRole::Status, "status", "Статус (пишет программа)"},
     {ColumnRole::Other, "other", "Другое (показывать как есть)"},
 };

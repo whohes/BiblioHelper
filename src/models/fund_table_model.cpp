@@ -53,6 +53,8 @@ void FundTableModel::setSheet(core::FundSheet sheet)
     }
     m_dirty.clear();
     m_undo.clear();
+    m_columnsChanged = false;
+    m_clearedHeaders.clear();
     rebuildBooks();
     setModified(false);
     endResetModel();
@@ -354,23 +356,172 @@ int FundTableModel::restore(const QVector<int> &rows)
 
 int FundTableModel::addRecord(const QVector<QVariant> &values)
 {
-    const int row = m_sheet.records.size();
-    core::FundRecord record;
-    record.id = core::CopyIds::newId();
-    record.excelRow = 0;
-    record.values.resize(m_sheet.columns.size());
-    for (int c = 0; c < m_sheet.columns.size() && c < values.size(); ++c) {
-        if (m_sheet.columns.at(c).excelColumn > 0 && m_sheet.columns.at(c).role != core::ColumnRole::Status)
-            record.values[c] = values.at(c);
+    return addRecords({values}, false);
+}
+
+int FundTableModel::addRecords(const QVector<QVector<QVariant>> &records, bool asOneBook)
+{
+    if (records.isEmpty())
+        return -1;
+    const int first = m_sheet.records.size();
+    const QString bookId = asOneBook && records.size() > 1 ? core::CopyIds::newBookId() : QString();
+    beginInsertRows({}, first, first + records.size() - 1);
+    UndoStep step{UndoStep::Add, {}, {}};
+    for (const QVector<QVariant> &values : records) {
+        core::FundRecord record;
+        record.id = core::CopyIds::newId();
+        record.bookId = bookId;
+        record.excelRow = 0;
+        record.values.resize(m_sheet.columns.size());
+        for (int c = 0; c < m_sheet.columns.size() && c < values.size(); ++c) {
+            if (m_sheet.columns.at(c).excelColumn > 0 && m_sheet.columns.at(c).role != core::ColumnRole::Status)
+                record.values[c] = values.at(c);
+        }
+        const int row = m_sheet.records.size();
+        m_sheet.records.push_back(record);
+        m_cells.push_back({});
+        rebuildRow(row);
+        step.rows.push_back({row, {}, {}, {}});
     }
-    beginInsertRows({}, row, row);
-    m_sheet.records.push_back(record);
-    m_cells.push_back({});
-    rebuildRow(row);
     endInsertRows();
-    pushUndo({UndoStep::Add, {{row, {}, {}}}, QStringLiteral("Отменить добавление «%1»").arg(titleOf(row))});
+    if (!bookId.isEmpty())
+        rebuildBooks();
+    step.text = records.size() == 1
+        ? QStringLiteral("Отменить добавление «%1»").arg(titleOf(first))
+        : QStringLiteral("Отменить добавление «%1» (%2 экз.)").arg(titleOf(first)).arg(records.size());
+    pushUndo(std::move(step));
     setModified(true);
-    return row;
+    return first;
+}
+
+int FundTableModel::filledCount(int column) const
+{
+    int n = 0;
+    for (const core::FundRecord &record : m_sheet.records) {
+        if (column < record.values.size() && !core::displayText(record.values.at(column)).isEmpty())
+            ++n;
+    }
+    return n;
+}
+
+QString FundTableModel::noteTitleError(const QString &title, int exceptColumn) const
+{
+    const QString name = title.simplified();
+    if (name.isEmpty())
+        return QStringLiteral("Введите название поля.");
+    if (name.size() > 60)
+        return QStringLiteral("Название слишком длинное: не больше 60 букв.");
+    const QString key = core::normalizeForSearch(name);
+    for (int c = 0; c < m_sheet.columns.size(); ++c) {
+        if (c != exceptColumn && core::normalizeForSearch(m_sheet.columns.at(c).title) == key)
+            return QStringLiteral("Столбец «%1» уже есть. Выберите другое название.").arg(m_sheet.columns.at(c).title);
+    }
+    return {};
+}
+
+int FundTableModel::addNoteColumn(const QString &title)
+{
+    const QString name = title.simplified();
+    if (m_sheet.columns.isEmpty() || !noteTitleError(name).isEmpty())
+        return -1;
+    core::FundColumn column;
+    column.excelColumn = m_sheet.nextExcelColumn();
+    column.title = name;
+    column.role = core::ColumnRole::Note;
+    column.inFile = false;
+    // Ещё не записанный «Статус» встаёт после нового поля.
+    const int status = m_sheet.columnIndex(core::ColumnRole::Status);
+    if (status >= 0 && !m_sheet.columns.at(status).inFile
+        && m_sheet.columns.at(status).excelColumn <= column.excelColumn)
+        m_sheet.columns[status].excelColumn = column.excelColumn + 1;
+
+    const int index = m_sheet.columns.size();
+    beginInsertColumns({}, index, index);
+    m_sheet.columns.push_back(column);
+    for (int r = 0; r < m_sheet.records.size(); ++r) {
+        core::FundRecord &record = m_sheet.records[r];
+        record.values.resize(m_sheet.columns.size());
+        if (!record.colors.isEmpty())
+            record.colors.resize(m_sheet.columns.size());
+        m_cells[r].push_back(makeCell(index, {}));
+    }
+    endInsertColumns();
+    m_columnsChanged = true;
+    updateModified();
+    return index;
+}
+
+bool FundTableModel::renameNoteColumn(int column, const QString &title)
+{
+    const QString name = title.simplified();
+    if (column < 0 || column >= m_sheet.columns.size() || name.isEmpty()
+        || m_sheet.columns.at(column).role != core::ColumnRole::Note || m_sheet.columns.at(column).title == name
+        || !noteTitleError(name, column).isEmpty())
+        return false;
+    m_sheet.columns[column].title = name;
+    m_sheet.columns[column].titleChanged = true;
+    emit headerDataChanged(Qt::Horizontal, column, column);
+    m_columnsChanged = true;
+    updateModified();
+    return true;
+}
+
+bool FundTableModel::removeNoteColumn(int column)
+{
+    if (column < 0 || column >= m_sheet.columns.size() || m_sheet.columns.at(column).role != core::ColumnRole::Note
+        || filledCount(column) > 0)
+        return false;
+    const core::FundColumn removed = m_sheet.columns.at(column);
+    beginRemoveColumns({}, column, column);
+    m_sheet.columns.remove(column);
+    for (int r = 0; r < m_sheet.records.size(); ++r) {
+        core::FundRecord &record = m_sheet.records[r];
+        if (column < record.values.size())
+            record.values.remove(column);
+        if (column < record.colors.size())
+            record.colors.remove(column);
+        if (column < m_cells[r].size())
+            m_cells[r].remove(column);
+    }
+    // Номера столбцов в списке изменений и в отмене сдвигаются.
+    for (auto it = m_dirty.begin(); it != m_dirty.end(); ++it) {
+        QSet<int> shifted;
+        for (int c : qAsConst(it.value())) {
+            if (c != column)
+                shifted.insert(c > column ? c - 1 : c);
+        }
+        it.value() = shifted;
+    }
+    for (UndoStep &step : m_undo) {
+        for (RowState &state : step.rows) {
+            if (column < state.oldValues.size())
+                state.oldValues.remove(column);
+            QSet<int> shifted;
+            for (int c : qAsConst(state.oldDirty)) {
+                if (c != column)
+                    shifted.insert(c > column ? c - 1 : c);
+            }
+            state.oldDirty = shifted;
+        }
+    }
+    endRemoveColumns();
+    if (removed.inFile) {
+        m_clearedHeaders.push_back(removed.excelColumn);
+    } else {
+        // Поле не успели записать: следующие новые столбцы сдвигаются на его место.
+        for (core::FundColumn &c : m_sheet.columns) {
+            if (!c.inFile && c.excelColumn > removed.excelColumn)
+                --c.excelColumn;
+        }
+    }
+    m_columnsChanged = true;
+    updateModified();
+    return true;
+}
+
+void FundTableModel::updateModified()
+{
+    setModified(m_columnsChanged || !m_dirty.isEmpty() || newRecordCount() > 0);
 }
 
 QString FundTableModel::undoText() const
@@ -384,11 +535,19 @@ void FundTableModel::undo()
         return;
     const UndoStep step = m_undo.takeLast();
     if (step.kind == UndoStep::Add) {
-        const int row = step.rows.first().row;
-        beginRemoveRows({}, row, row);
-        m_sheet.records.remove(row);
-        m_cells.remove(row);
-        m_dirty.remove(row);
+        // Добавленные строки идут подряд в конце списка.
+        int first = step.rows.first().row;
+        int last = first;
+        for (const RowState &state : step.rows) {
+            first = std::min(first, state.row);
+            last = std::max(last, state.row);
+        }
+        beginRemoveRows({}, first, last);
+        for (int row = last; row >= first; --row) {
+            m_sheet.records.remove(row);
+            m_cells.remove(row);
+            m_dirty.remove(row);
+        }
         endRemoveRows();
         rebuildBooks();
     } else if (step.kind == UndoStep::Books) {
@@ -405,6 +564,8 @@ void FundTableModel::undo()
     } else {
         for (const RowState &state : step.rows) {
             m_sheet.records[state.row].values = state.oldValues;
+            // Поле для примечаний могли добавить после этого шага.
+            m_sheet.records[state.row].values.resize(m_sheet.columns.size());
             if (state.oldDirty.isEmpty())
                 m_dirty.remove(state.row);
             else
@@ -414,7 +575,7 @@ void FundTableModel::undo()
         }
     }
     emit undoChanged();
-    setModified(!m_dirty.isEmpty() || newRecordCount() > 0);
+    updateModified();
 }
 
 int FundTableModel::newRecordCount() const
@@ -429,36 +590,67 @@ bool FundTableModel::writeChanges(io::XlsxWorkbook &workbook, QString *error)
 {
     const QString &sheet = m_sheet.sheetName;
 
-    // 0. Столбец «Статус» появляется в Excel при первом выбытии.
-    // Оформление берём у последнего подписанного столбца таблицы («Отдел»).
-    const int statusCol = m_sheet.columnIndex(core::ColumnRole::Status);
-    bool newStatusColumn = false;
+    // 0. Новые столбцы: «Статус» появляется в Excel при первом выбытии,
+    // поле для примечаний — сразу, даже пустое. Оформление берём у последнего
+    // подписанного столбца таблицы («Отдел»).
     int styleSource = 0;
-    if (statusCol >= 0 && !m_sheet.columns.at(statusCol).inFile) {
-        bool anyStatus = false;
-        for (const auto &record : qAsConst(m_sheet.records))
-            anyStatus = anyStatus || !core::displayText(record.values.at(statusCol)).isEmpty();
-        if (anyStatus) {
-            for (const core::FundColumn &column : qAsConst(m_sheet.columns)) {
-                if (column.excelColumn > 0 && column.inFile && column.role != core::ColumnRole::Mark)
-                    styleSource = std::max(styleSource, column.excelColumn);
-            }
-            core::FundColumn &column = m_sheet.columns[statusCol];
-            const int excelCol = column.excelColumn;
-            if (styleSource > 0 && !workbook.copyCellStyle(sheet, m_sheet.headerRow, styleSource, excelCol, error))
-                return false;
-            if (!workbook.setCellValue(sheet, m_sheet.headerRow, excelCol, column.title, error)
-                || !workbook.setColumnWidth(sheet, excelCol, 28, error)
-                || !workbook.extendAutoFilter(sheet, m_sheet.headerRow, excelCol, error))
-                return false;
-            column.inFile = true;
-            newStatusColumn = true;
-        }
+    for (const core::FundColumn &column : qAsConst(m_sheet.columns)) {
+        if (column.excelColumn > 0 && column.inFile && column.role != core::ColumnRole::Mark)
+            styleSource = std::max(styleSource, column.excelColumn);
     }
+    QSet<int> newColumns;  // индексы столбцов, впервые записанных сейчас
+    QVector<int> pending;
+    for (int c = 0; c < m_sheet.columns.size(); ++c) {
+        const core::FundColumn &column = m_sheet.columns.at(c);
+        if (column.excelColumn <= 0 || column.inFile)
+            continue;
+        if (column.role == core::ColumnRole::Status) {
+            bool anyStatus = false;
+            for (const auto &record : qAsConst(m_sheet.records))
+                anyStatus = anyStatus || !core::displayText(record.values.at(c)).isEmpty();
+            if (!anyStatus)
+                continue;
+        } else if (column.role != core::ColumnRole::Note) {
+            continue;
+        }
+        pending.push_back(c);
+    }
+    std::sort(pending.begin(), pending.end(), [this](int a, int b) {
+        return m_sheet.columns.at(a).excelColumn < m_sheet.columns.at(b).excelColumn;
+    });
+    for (int c : qAsConst(pending)) {
+        core::FundColumn &column = m_sheet.columns[c];
+        const int excelCol = column.excelColumn;
+        if (styleSource > 0 && !workbook.copyCellStyle(sheet, m_sheet.headerRow, styleSource, excelCol, error))
+            return false;
+        const int width = column.role == core::ColumnRole::Status ? 28 : 30;
+        if (!workbook.setCellValue(sheet, m_sheet.headerRow, excelCol, column.title, error)
+            || !workbook.setColumnWidth(sheet, excelCol, width, error)
+            || !workbook.extendAutoFilter(sheet, m_sheet.headerRow, excelCol, error))
+            return false;
+        column.inFile = true;
+        column.titleChanged = false;
+        newColumns.insert(c);
+    }
+    // Переименованные и удалённые поля.
+    for (core::FundColumn &column : m_sheet.columns) {
+        if (!column.titleChanged || !column.inFile)
+            continue;
+        if (!workbook.setCellValue(sheet, m_sheet.headerRow, column.excelColumn, column.title, error))
+            return false;
+        column.titleChanged = false;
+    }
+    for (int excelCol : qAsConst(m_clearedHeaders)) {
+        if (!workbook.setCellValue(sheet, m_sheet.headerRow, excelCol, QVariant(), error))
+            return false;
+    }
+    m_clearedHeaders.clear();
+    m_columnsChanged = false;
+
     // Ячейка нового столбца получает оформление столбца-образца.
     auto writeCell = [&](int excelRow, int c, const QVariant &value) {
         const int excelCol = m_sheet.columns.at(c).excelColumn;
-        if (newStatusColumn && c == statusCol && styleSource > 0
+        if (newColumns.contains(c) && styleSource > 0
             && !workbook.copyCellStyle(sheet, excelRow, styleSource, excelCol, error))
             return false;
         return workbook.setCellValue(sheet, excelRow, excelCol, value, error);

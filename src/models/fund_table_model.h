@@ -49,6 +49,23 @@ public:
     bool updateRecord(int row, const QVector<QVariant> &values);
     // Новая запись в конце списка; возвращает её строку в модели.
     int addRecord(const QVector<QVariant> &values);
+    // Несколько новых записей (экземпляров) одним действием для отмены.
+    // asOneBook — объединить их в одну книгу. Возвращает строку первой записи.
+    int addRecords(const QVector<QVector<QVariant>> &records, bool asOneBook);
+
+    // ---- Поля для примечаний ----
+    // Новое поле: столбец Excel после последнего столбца таблицы, заголовок
+    // запишется при сохранении. Возвращает индекс столбца или -1.
+    int addNoteColumn(const QString &title);
+    // Переименовать поле (заголовок в Excel — при сохранении).
+    bool renameNoteColumn(int column, const QString &title);
+    // Убрать поле. Можно только пустое: ни у одной записи в нём ничего нет.
+    bool removeNoteColumn(int column);
+    // Почему такое название поля не подходит (пустое, уже есть такой столбец);
+    // пусто — подходит. exceptColumn — столбец, который переименовывают.
+    QString noteTitleError(const QString &title, int exceptColumn = -1) const;
+    // Сколько записей заполнили поле.
+    int filledCount(int column) const;
 
     // Выбытие экземпляров (строки модели): дата, причина, примечание.
     // Записывает и видимый «Статус». Одно действие для отмены.
@@ -107,7 +124,7 @@ private:
     struct UndoStep
     {
         enum Kind { Edit, Add, Books } kind;
-        QVector<RowState> rows;  // Edit: прежнее состояние строк; Add: одна строка
+        QVector<RowState> rows;  // Edit: прежнее состояние строк; Add: добавленные строки
         QString text;
     };
 
@@ -127,6 +144,10 @@ private:
     QHash<int, QSet<int>> m_dirty;  // строка модели → изменённые столбцы
     QHash<QString, QVector<int>> m_books;  // ID книги → строки модели
     QVector<UndoStep> m_undo;
+    // Изменились поля для примечаний (новые, переименованные, удалённые).
+    bool m_columnsChanged = false;
+    QVector<int> m_clearedHeaders;  // столбцы Excel удалённых полей: стереть заголовок
+    void updateModified();
     bool m_modified = false;  // заранее посчитанный текст: быстрые поиск и сортировка
 };
 

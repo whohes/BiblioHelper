@@ -39,6 +39,7 @@ private slots:
     void showColumnFilter(FundTablePage *page, models::FundFilterProxy *proxy, int column,
                           const QPoint &globalPos);
     void addBook();
+    void editNoteFields();
     void editSelected();
     void editRow(int modelRow);
     void finishImport(const QSet<QString> &withdrawnMarks);
@@ -74,6 +75,10 @@ private slots:
 
 private:
     bool confirmDiscardChanges();
+    // Новое поле для примечаний из карточки книги; -1 — не добавлено (*error — почему).
+    int addNoteField(const QString &title, QString *error);
+    // После изменения полей: видимость и порядок столбцов в таблицах.
+    void noteFieldsChanged(const QString &description);
     // Строки модели, выделенные в таблице (по порядку на экране).
     QVector<int> selectedModelRows(QTableView *table, models::FundFilterProxy *proxy) const;
     QString countText(models::FundFilterProxy *proxy, bool withdrawn) const;

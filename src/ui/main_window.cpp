@@ -292,6 +292,11 @@ QWidget *MainWindow::createBooksTab()
     m_booksPage->addButton(m_findBooks);
     m_booksPage->addButton(m_mergeBooks);
     m_booksPage->addButton(m_splitBooks);
+    m_noteFields = createActionButton(QStringLiteral("Поля для примечаний…"),
+                                      QStringLiteral("Свои поля фонда, например «Примечание» или «Где стоит»: "
+                                                     "есть в карточке каждой книги, в Excel — отдельные столбцы"));
+    m_booksPage->addButton(m_noteFields);
+    connect(m_noteFields, &QPushButton::clicked, this, &MainWindow::noteFieldsRequested);
     m_expandAll = new QCheckBox(QStringLiteral("Раскрыть все книги"));
     m_expandAll->setToolTip(QStringLiteral("Показать все экземпляры каждой книги"));
     m_booksPage->addTrailingWidget(m_expandAll);
@@ -652,7 +657,7 @@ void MainWindow::setPrimary(QPushButton *button, bool primary)
 void MainWindow::updateDocumentActions()
 {
     const bool hasDocument = !m_workFileName.isEmpty();
-    for (auto *button : {m_saveAs, m_addBook, m_edit, m_withdraw, m_export, m_exportTabButton, m_resetFilters, m_restore, m_report})
+    for (auto *button : {m_saveAs, m_addBook, m_noteFields, m_edit, m_withdraw, m_export, m_exportTabButton, m_resetFilters, m_restore, m_report})
         button->setEnabled(hasDocument);
     m_save->setEnabled(hasDocument && m_unsaved);
     m_search->setEnabled(hasDocument);

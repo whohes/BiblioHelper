@@ -82,6 +82,7 @@ signals:
     void findBooksRequested();
     void mergeBooksRequested();
     void splitBooksRequested();
+    void noteFieldsRequested();
     void expandAllBooksToggled(bool expand);
     void settingsRequested();
     // Пользователь щёлкнул по ярлыку другого листа.
@@ -125,6 +126,7 @@ private:
     QPushButton *m_save = nullptr;
     QPushButton *m_saveAs = nullptr;
     QPushButton *m_addBook = nullptr;
+    QPushButton *m_noteFields = nullptr;
     QPushButton *m_edit = nullptr;
     QPushButton *m_withdraw = nullptr;
     QPushButton *m_export = nullptr;
