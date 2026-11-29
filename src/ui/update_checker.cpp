@@ -215,7 +215,7 @@ void UpdateChecker::install(const QString &setupPath)
     box.setIcon(QMessageBox::Information);
     box.setWindowTitle(QStringLiteral("Обновление"));
     box.setText(QStringLiteral("Новая версия скачана. Программа закроется, установится новая версия "
-                               "и программа откроется снова. Рабочие файлы, резервные копии и "
+                               "и программа откроется снова. Файлы фондов, резервные копии и "
                                "настройки сохранятся."));
     auto *now = box.addButton(QStringLiteral("Установить сейчас"), QMessageBox::AcceptRole);
     box.addButton(QStringLiteral("Позже"), QMessageBox::RejectRole);

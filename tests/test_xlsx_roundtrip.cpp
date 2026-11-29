@@ -5,6 +5,7 @@
 // скрытый служебный лист, сохранить в новый файл и сравнить части XLSX
 // с исходником.
 
+#include "core/app_settings.h"
 #include "core/work_copy.h"
 #include "io/sheet_xml_rows.h"
 #include "io/xlsx_workbook.h"
@@ -263,33 +264,96 @@ void XlsxRoundtripTest::cyrillicPath()
 
 void XlsxRoundtripTest::workCopies()
 {
-    // Рабочая копия создаётся рядом с другими, исходник не трогается,
-    // повторное открытие того же файла не затирает прежнюю копию.
+    // Программа правит сам файл фонда; резервные копии — в папке программы.
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
-    const QString original = dataPath(QStringLiteral("fund_bobrinka.xlsx"));
-    const QByteArray before = sha256(original);
-
-    bh::core::WorkCopies copies(tmp.filePath(QStringLiteral("Рабочие файлы")));
+    bh::core::AppSettings::setDataRoot(tmp.filePath(QStringLiteral("BiblioHelper")));
+    using bh::core::WorkCopies;
     QString error;
-    const QString first = copies.create(original, &error);
-    QVERIFY2(!first.isEmpty(), qPrintable(error));
-    QCOMPARE(QFileInfo(first).fileName(), QStringLiteral("fund_bobrinka (рабочая копия).xlsx"));
-    const QString second = copies.create(original, &error);
-    QCOMPARE(QFileInfo(second).fileName(), QStringLiteral("fund_bobrinka (рабочая копия 2).xlsx"));
 
+    // Два одноимённых файла из разных папок — разные папки копий.
+    QDir().mkpath(tmp.filePath(QStringLiteral("Бобринка")));
+    QDir().mkpath(tmp.filePath(QStringLiteral("Другая")));
+    const QString fund = tmp.filePath(QStringLiteral("Бобринка/Фонд.xlsx"));
+    const QString other = tmp.filePath(QStringLiteral("Другая/Фонд.xlsx"));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_bobrinka.xlsx")), fund));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_bogdanovka_2025.xlsx")), other));
+    const QString atOpen = WorkCopies::backup(fund, WorkCopies::openBackupReason(), &error, 10, 1, true);
+    QVERIFY2(!atOpen.isEmpty(), qPrintable(error));
+    QVERIFY(!WorkCopies::backup(other, WorkCopies::openBackupReason(), &error, -1, -1, true).isEmpty());
+    QCOMPARE(QFileInfo(WorkCopies::backupDirectoryFor(fund)).fileName(), QStringLiteral("Фонд"));
+    QCOMPARE(QFileInfo(WorkCopies::backupDirectoryFor(other)).fileName(), QStringLiteral("Фонд (2)"));
+    QCOMPARE(WorkCopies::backups(fund).size(), 1);
+    QCOMPARE(WorkCopies::backups(other).size(), 1);
+    QCOMPARE(sha256(WorkCopies::backups(other).first().path), sha256(other));
+
+    // Файл не менялся — копия «при закрытии» не нужна.
+    QCOMPARE(WorkCopies::backup(fund, WorkCopies::closeBackupReason(), &error, 10, 1, true), atOpen);
+    QCOMPARE(WorkCopies::backups(fund).size(), 1);
+
+    // Правка и сохранение прямо в файл фонда, затем копия при закрытии.
     bh::io::XlsxWorkbook wb;
-    QVERIFY2(wb.open(first, &error), qPrintable(error));
+    QVERIFY2(wb.open(fund, &error), qPrintable(error));
     QVERIFY(wb.setCellValue(wb.sheetNames().first(), 10, 1, QStringLiteral("Проверка"), &error));
-    QVERIFY2(wb.saveAs(first, &error), qPrintable(error)); // «Сохранить» поверх рабочей копии
+    QVERIFY2(wb.saveAs(fund, &error), qPrintable(error));
     wb.close();
+    QVERIFY(!WorkCopies::isLocked(fund));
+    const QString atClose = WorkCopies::backup(fund, WorkCopies::closeBackupReason(), &error, 10, 1, true);
+    QVERIFY(atClose != atOpen);
+    auto list = WorkCopies::backups(fund);
+    QCOMPARE(list.size(), 2);
+    QCOMPARE(list.first().reason, WorkCopies::closeBackupReason());
+    QCOMPARE(sha256(list.first().path), sha256(fund));
+    QVERIFY(sha256(list.last().path) != sha256(fund));
 
-    bh::io::XlsxWorkbook reopened;
-    QVERIFY2(reopened.open(first, &error), qPrintable(error));
-    QCOMPARE(reopened.cellValue(reopened.sheetNames().first(), 10, 1).toString(),
-             QStringLiteral("Проверка"));
-    QCOMPARE(sha256(original), before);
-    QVERIFY(copies.create(tmp.filePath(QStringLiteral("нет такого.xlsx")), &error).isEmpty());
+    // Чистка: остаются последние автоматические и все «перед очисткой».
+    const QString special = WorkCopies::backup(fund, QStringLiteral("перед очисткой"), &error);
+    QVERIFY(!special.isEmpty());
+    QCOMPARE(WorkCopies::pruneBackups(fund, 1), 1);
+    QVERIFY(QFileInfo::exists(special));
+    QVERIFY(QFileInfo::exists(atClose));
+    QVERIFY(!QFileInfo::exists(atOpen));
+
+    // Восстановление из копии: файл заменяется целиком.
+    QVERIFY2(WorkCopies::replaceFile(fund, WorkCopies::backups(other).first().path, &error), qPrintable(error));
+    QCOMPARE(sha256(fund), sha256(other));
+    QVERIFY(!QFileInfo::exists(fund + QStringLiteral(".bh-new")));
+
+    // Файл, открытый в Excel: рядом служебный «~$…».
+    QFile owner(tmp.filePath(QStringLiteral("Бобринка/~$Фонд.xlsx")));
+    QVERIFY(owner.open(QIODevice::WriteOnly));
+    owner.close();
+    QVERIFY(WorkCopies::isLocked(fund));
+    owner.remove();
+    QVERIFY(!WorkCopies::isLocked(fund));
+
+    // Рабочая копия прежней версии, изменённая позже файла.
+    const QString legacyDir = WorkCopies::defaultDirectory();
+    QVERIFY(QDir().mkpath(legacyDir));
+    QVERIFY(WorkCopies::legacyWorkCopy(fund).isEmpty());
+    const QString legacy = QDir(legacyDir).filePath(QStringLiteral("Фонд (рабочая копия 2).xlsx"));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_bobrinka.xlsx")), legacy));
+    QFile legacyFile(legacy);
+    QVERIFY(legacyFile.open(QIODevice::ReadWrite));
+    legacyFile.setFileTime(QDateTime::currentDateTime().addDays(1), QFileDevice::FileModificationTime);
+    legacyFile.close();
+    QCOMPARE(WorkCopies::legacyWorkCopy(fund), QFileInfo(legacy).absoluteFilePath());
+    QVERIFY(WorkCopies::legacyWorkCopy(tmp.filePath(QStringLiteral("Бобринка/Фонд 2.xlsx"))).isEmpty());
+
+    // XLS/CSV переводятся в .xlsx рядом с исходником.
+    const QString xls = tmp.filePath(QStringLiteral("Бобринка/Старый.xls"));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_sample.xls")), xls));
+    QVERIFY(WorkCopies::needsConversion(xls));
+    QVERIFY(!WorkCopies::needsConversion(fund));
+    QVERIFY(WorkCopies::existingConverted(xls).isEmpty());
+    const QString converted = WorkCopies::convertedPath(xls);
+    QCOMPARE(converted, tmp.filePath(QStringLiteral("Бобринка/Старый.xlsx")));
+    QVERIFY2(WorkCopies::convertToXlsx(xls, converted, &error), qPrintable(error));
+    QCOMPARE(WorkCopies::existingConverted(xls), converted);
+    QCOMPARE(WorkCopies::convertedPath(xls), tmp.filePath(QStringLiteral("Бобринка/Старый (2).xlsx")));
+    QVERIFY(!WorkCopies::convertToXlsx(tmp.filePath(QStringLiteral("нет такого.xls")), converted + "x", &error));
+
+    bh::core::AppSettings::setDataRoot({});
 }
 
 void XlsxRoundtripTest::cyrillicTempFolder()

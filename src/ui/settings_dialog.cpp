@@ -83,7 +83,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     folderRow->addWidget(browse);
     folderRow->addWidget(reset);
     section(QStringLiteral("Папка программы"), folderRow,
-            QStringLiteral("Здесь хранятся рабочие файлы, резервные копии, отчёты, экспорт и журнал. "
+            QStringLiteral("Здесь хранятся резервные копии, отчёты, экспорт и журнал. "
                            "Уже созданные файлы остаются на прежнем месте."));
 
     m_keep = new QSpinBox(this);
@@ -95,8 +95,8 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     keepRow->addWidget(m_keep);
     keepRow->addStretch(1);
     section(QStringLiteral("Резервные копии"), keepRow,
-            QStringLiteral("Сколько последних копий «перед сохранением» хранить для каждого файла. "
-                           "Копии перед очисткой и восстановлением не удаляются."));
+            QStringLiteral("Сколько последних копий, сделанных при открытии и закрытии, хранить для каждого "
+                           "файла. Копии перед очисткой и восстановлением не удаляются."));
 
     m_offerBooks = new QCheckBox(QStringLiteral("После импорта предлагать объединить одинаковые книги"), this);
     m_offerBooks->setChecked(AppSettings::offerBookGroupsAfterImport());

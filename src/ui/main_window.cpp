@@ -83,7 +83,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(update, &QPushButton::clicked, this, &MainWindow::updateRequested);
     connect(later, &QPushButton::clicked, m_updateBanner, &QWidget::hide);
 
-    // Строка с названием рабочего файла и признаком несохранённых изменений.
+    // Строка с названием файла фонда и признаком несохранённых изменений.
     auto *fileRow = new QHBoxLayout;
     m_fileLabel = new QLabel(central);
     m_fileLabel->setObjectName(QStringLiteral("fileLabel"));
@@ -178,12 +178,12 @@ QWidget *MainWindow::createToolbar()
     row->setSpacing(8);
 
     m_open = createActionButton(QStringLiteral("Открыть Excel"),
-                                QStringLiteral("Выбрать Excel-файл. Программа сделает его рабочую копию, "
-                                               "оригинал не изменится."));
+                                QStringLiteral("Выбрать Excel-файл с фондом. Программа будет работать прямо с ним, "
+                                               "а копии откладывать в «Резервные копии»."));
     m_save = createActionButton(QStringLiteral("Сохранить"),
-                                QStringLiteral("Записать изменения в рабочую копию"));
+                                QStringLiteral("Записать изменения в файл фонда"));
     m_saveAs = createActionButton(QStringLiteral("Сохранить как…"),
-                                  QStringLiteral("Сохранить рабочий файл в другое место под новым именем"));
+                                  QStringLiteral("Сохранить файл фонда в другое место под новым именем"));
     m_addBook = createActionButton(QStringLiteral("Добавить книгу"),
                                    QStringLiteral("Открыть форму для новой книги"));
     m_edit = createActionButton(QStringLiteral("Изменить"),
@@ -274,7 +274,8 @@ QWidget *MainWindow::createSearchRow()
 QWidget *MainWindow::createBooksTab()
 {
     m_booksPage = new FundTablePage(QStringLiteral(
-        "Программа сделает рабочую копию файла, ваш исходный файл не изменится."));
+        "Программа будет работать прямо с этим файлом. При каждом открытии и закрытии она "
+        "откладывает его копию в «Документы\\BiblioHelper\\Резервные копии»."));
     m_booksPage->setEmptyTitle(QStringLiteral("Откройте Excel-файл с книжным фондом"));
     auto *open = createActionButton(QStringLiteral("Открыть Excel"), QStringLiteral("Выбрать Excel-файл с фондом"));
     open->setProperty("primary", true);
@@ -377,10 +378,11 @@ QWidget *MainWindow::createImportExportTab()
     versionsTitle->setObjectName(QStringLiteral("sectionTitle"));
     layout->addWidget(versionsTitle);
     auto *versionsText = new QLabel(
-        QStringLiteral("Перед каждым «Сохранить» программа откладывает копию рабочего файла. Хранятся последние "
-                       "такие копии (по умолчанию 20, число меняется в «Настройках» на вкладке «Справка»); копии "
-                       "перед очисткой и восстановлением не удаляются. Выберите версию и нажмите "
-                       "«Вернуть эту версию»: текущий файл тоже сохранится копией, его можно будет вернуть."),
+        QStringLiteral("При каждом открытии и закрытии фонда программа откладывает копию файла (если он "
+                       "изменился). Хранятся последние такие копии (по умолчанию 30, число меняется в «Настройках» "
+                       "на вкладке «Справка»); копии перед очисткой и восстановлением не удаляются. Выберите "
+                       "версию и нажмите «Вернуть эту версию»: текущий файл тоже сохранится копией, его можно "
+                       "будет вернуть."),
         page);
     versionsText->setWordWrap(true);
     versionsText->setObjectName(QStringLiteral("emptyState"));
@@ -404,7 +406,7 @@ QWidget *MainWindow::createImportExportTab()
 
     auto *buttons = new QHBoxLayout;
     m_restoreVersion = createActionButton(QStringLiteral("Вернуть эту версию"),
-                                          QStringLiteral("Заменить рабочий файл выбранной версией"));
+                                          QStringLiteral("Заменить файл фонда выбранной версией"));
     m_restoreVersion->setIcon(makeIcon(IconKind::Restore));
     m_openBackups = createActionButton(QStringLiteral("Открыть папку с копиями"),
                                        QStringLiteral("Показать резервные копии в Проводнике"));
@@ -463,7 +465,7 @@ void MainWindow::setVersions(const QVector<core::WorkCopies::BackupInfo> &versio
     m_versionsEmpty->setVisible(versions.isEmpty());
     m_versionsEmpty->setText(m_workFileName.isEmpty()
                                  ? QStringLiteral("Откройте файл фонда, чтобы увидеть его прошлые версии.")
-                                 : QStringLiteral("Прошлых версий пока нет: первая появится при «Сохранить»."));
+                                 : QStringLiteral("Прошлых версий пока нет: копия появится при закрытии программы, если файл изменился."));
 }
 
 QWidget *MainWindow::createLogTab()
@@ -614,8 +616,8 @@ void MainWindow::setWorkFileName(const QString &fileName)
 {
     m_workFileName = fileName;
     m_fileLabel->setText(fileName.isEmpty()
-                             ? QStringLiteral("Рабочий файл не открыт")
-                             : QStringLiteral("Рабочий файл: %1").arg(fileName));
+                             ? QStringLiteral("Файл фонда не открыт")
+                             : QStringLiteral("Файл фонда: %1").arg(fileName));
     updateDocumentActions();
 }
 
@@ -678,7 +680,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMessageBox box(this);
     box.setIcon(QMessageBox::Question);
     box.setWindowTitle(QStringLiteral("Несохранённые изменения"));
-    box.setText(QStringLiteral("В рабочем файле есть несохранённые изменения. Что сделать?"));
+    box.setText(QStringLiteral("В фонде есть несохранённые изменения. Что сделать?"));
     auto *save = box.addButton(QStringLiteral("Сохранить"), QMessageBox::AcceptRole);
     auto *discard = box.addButton(QStringLiteral("Не сохранять"), QMessageBox::DestructiveRole);
     auto *cancel = box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);

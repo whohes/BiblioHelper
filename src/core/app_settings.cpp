@@ -12,7 +12,10 @@ namespace {
 
 const char kDataRoot[] = "settings/dataRoot";
 const char kScale[] = "settings/interfaceScale";
-const char kKeepBackups[] = "settings/keepSaveBackups";
+// Прежний ключ «settings/keepSaveBackups» (20 копий перед сохранением) больше не читается.
+const char kKeepBackups[] = "settings/keepAutoBackups";
+const char kLastFund[] = "files/lastFund";
+const char kLastSheet[] = "files/lastSheet";
 const char kOfferBooks[] = "settings/offerBookGroups";
 const char kCheckUpdates[] = "settings/checkUpdates";
 const char kLastUpdateCheck[] = "updates/lastCheck";
@@ -56,7 +59,7 @@ void setInterfaceScale(int percent)
 
 int keepSaveBackups()
 {
-    return std::clamp(QSettings().value(QLatin1String(kKeepBackups), 20).toInt(), 1, 500);
+    return std::clamp(QSettings().value(QLatin1String(kKeepBackups), 30).toInt(), 1, 500);
 }
 
 void setKeepSaveBackups(int count)
@@ -92,6 +95,28 @@ QDate lastUpdateCheck()
 void setLastUpdateCheck(const QDate &date)
 {
     QSettings().setValue(QLatin1String(kLastUpdateCheck), date.toString(Qt::ISODate));
+}
+
+QString lastFund()
+{
+    return QSettings().value(QLatin1String(kLastFund)).toString();
+}
+
+QString lastSheet()
+{
+    return QSettings().value(QLatin1String(kLastSheet)).toString();
+}
+
+void setLastFund(const QString &path, const QString &sheet)
+{
+    QSettings settings;
+    if (path.isEmpty()) {
+        settings.remove(QLatin1String(kLastFund));
+        settings.remove(QLatin1String(kLastSheet));
+        return;
+    }
+    settings.setValue(QLatin1String(kLastFund), path);
+    settings.setValue(QLatin1String(kLastSheet), sheet);
 }
 
 QString libraryName()

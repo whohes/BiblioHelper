@@ -9,6 +9,7 @@
 #include <QIcon>
 #include <QSslSocket>
 #include <QStyleFactory>
+#include <QTimer>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -63,9 +64,14 @@ int main(int argc, char *argv[])
     new bh::ui::UpdateChecker(&window);
     window.showMaximized();
 
-    // Файл можно открыть, перетащив его на значок программы.
+    // Файл можно открыть, перетащив его на значок программы. Без файла —
+    // открывается фонд, с которым работали в прошлый раз (когда окно уже на экране).
     const QStringList args = QApplication::arguments();
     if (args.size() > 1)
         documents->openFile(args.at(1));
+    else
+        QTimer::singleShot(0, documents, &bh::ui::DocumentController::openLastFund);
+    // При выходе — резервная копия «при закрытии», если файл изменился.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, documents, &bh::ui::DocumentController::closeDocument);
     return app.exec();
 }
