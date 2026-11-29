@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSet>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -446,8 +447,8 @@ void EditingTest::report()
     const QString path = tmp.filePath(QStringLiteral("Отчёты/Выбывшие 2026-11-23.xlsx"));
     QVERIFY(QDir(tmp.path()).mkpath(QStringLiteral("Отчёты")));
     bh::core::WithdrawalReport report;
-    report.fundName = QStringLiteral("Фонд Богдановской библиотеки 2025");
-    report.createdOn = QDate(2026, 11, 23);
+    report.libraryName = QStringLiteral("Победовской библиотеки-фил. №16");
+    report.year = 2026;
     report.records = rows;
     QString error;
     QVERIFY2(report.write(path, model.sheet(), &error), qPrintable(error));
@@ -455,44 +456,64 @@ void EditingTest::report()
     XlsxWorkbook wb;
     QVERIFY2(wb.open(path, &error), qPrintable(error));
     const QString s = wb.sheetNames().first();
-    QCOMPARE(s, QStringLiteral("Выбывшие"));
-    QVERIFY(wb.cellValue(s, 2, 1).toString().contains(QStringLiteral("Богдановской")));
+    QCOMPARE(s, bh::core::WithdrawalReport::sheetName());
+    // Шапка по образцу.
+    QCOMPARE(wb.cellValue(s, 1, 1).toString(), QStringLiteral("СПИСОК"));
+    QCOMPARE(wb.cellValue(s, 2, 1).toString(),
+             QStringLiteral("литературы на списание по инвентарной книге Победовской библиотеки-фил. №16 2026"));
     const QStringList titles = bh::core::WithdrawalReport::columnTitles();
+    QCOMPARE(titles, (QStringList{QStringLiteral("№ п/п"), QStringLiteral("Автор книги и название"),
+                                  QStringLiteral("Инв. №"), QStringLiteral("Кол-во"), QStringLiteral("Цена"),
+                                  QStringLiteral("Год"), QStringLiteral("Отдел")}));
     for (int c = 0; c < titles.size(); ++c)
-        QCOMPARE(wb.cellValue(s, 4, c + 1).toString(), titles.at(c));
+        QCOMPARE(wb.cellValue(s, 3, c + 1).toString(), titles.at(c));
 
+    const auto &sheetData = model.sheet();
+    auto fundText = [&](int record, ColumnRole role) {
+        return bh::core::displayText(sheetData.records.at(record).values.at(sheetData.columnIndex(role)));
+    };
     double expected = 0;
     for (int i = 0; i < 3; ++i) {
-        const auto &record = model.sheet().records.at(rows.at(i));
-        const int r = 5 + i;
+        const auto &record = sheetData.records.at(rows.at(i));
+        const int r = 4 + i;
         QCOMPARE(wb.cellValue(s, r, 1).toInt(), i + 1);
         QCOMPARE(bh::core::displayText(wb.cellValue(s, r, 2)), bh::core::displayText(record.values.at(author)));
-        // Год выпуска и отдел — как в фонде.
-        QCOMPARE(bh::core::displayText(wb.cellValue(s, r, 4)),
-                 bh::core::displayText(record.values.at(model.sheet().columnIndex(ColumnRole::Year))));
-        QCOMPARE(bh::core::displayText(wb.cellValue(s, r, 5)),
-                 bh::core::displayText(record.values.at(model.sheet().columnIndex(ColumnRole::Department))));
-        QCOMPARE(wb.cellValue(s, r, 8).toString(), QStringLiteral("ветхость"));
-        QCOMPARE(wb.cellValue(s, r, 9).toString(), QStringLiteral("акт № 3"));
+        QCOMPARE(bh::core::displayText(wb.cellValue(s, r, 3)), fundText(rows.at(i), ColumnRole::Inventory));
+        QCOMPARE(wb.cellValue(s, r, 4).toInt(), 1);
+        // «Год» — год издания, отдел — как в фонде.
+        QCOMPARE(bh::core::displayText(wb.cellValue(s, r, 6)), fundText(rows.at(i), ColumnRole::Year));
+        QCOMPARE(bh::core::displayText(wb.cellValue(s, r, 7)), fundText(rows.at(i), ColumnRole::Department));
         double rub = 0;
         if (bh::core::priceInRubles(record.values.at(price), &rub)) {
-            QVERIFY(qAbs(wb.cellValue(s, r, 6).toDouble() - rub) < 1e-9);
+            QVERIFY(qAbs(wb.cellValue(s, r, 5).toDouble() - rub) < 1e-9);
             expected += rub;
         }
     }
     // «Сорок четыре рубля десять копеек» стали числом.
     double rub = 0;
-    QVERIFY(bh::core::parseRubles(bh::core::displayText(model.sheet().records.at(textPrice).values.at(price)), &rub));
-    QCOMPARE(wb.cellValue(s, 6, 6).toDouble(), rub);
+    QVERIFY(bh::core::parseRubles(bh::core::displayText(sheetData.records.at(textPrice).values.at(price)), &rub));
+    QCOMPARE(wb.cellValue(s, 5, 5).toDouble(), rub);
     // Без цены — как в фонде.
-    QCOMPARE(bh::core::displayText(wb.cellValue(s, 7, 6)),
-             bh::core::displayText(model.sheet().records.at(noPrice).values.at(price)));
-    // Дата выбытия — дата Excel (серийное число 46346 = 20.11.2026).
-    QCOMPARE(wb.cellValue(s, 5, 7).toInt(), 46346);
+    QCOMPARE(bh::core::displayText(wb.cellValue(s, 6, 5)),
+             bh::core::displayText(sheetData.records.at(noPrice).values.at(price)));
     // Итог.
-    QCOMPARE(wb.cellValue(s, 8, 2).toString(), QStringLiteral("Итого: 3 экз."));
-    QVERIFY(qAbs(wb.cellValue(s, 8, 6).toDouble() - expected) < 1e-6);
-    QVERIFY(wb.cellValue(s, 9, 2).toString().isEmpty());
+    QCOMPARE(wb.cellValue(s, 7, 2).toString(), QStringLiteral("Итого: 3 экз."));
+    QCOMPARE(wb.cellValue(s, 7, 4).toInt(), 3);
+    QVERIFY(qAbs(wb.cellValue(s, 7, 5).toDouble() - expected) < 1e-6);
+    QVERIFY(wb.cellValue(s, 8, 2).toString().isEmpty());
+    wb.close();
+
+    // Печать: книжная A4, шапка таблицы на каждой странице.
+    QProcess unzip;
+    unzip.start(QStringLiteral("unzip"), {QStringLiteral("-p"), path, QStringLiteral("xl/workbook.xml"),
+                                          QStringLiteral("xl/worksheets/sheet1.xml")});
+    if (unzip.waitForFinished() && unzip.exitCode() == 0) {
+        const QString xml = QString::fromUtf8(unzip.readAllStandardOutput());
+        QVERIFY(xml.contains(QStringLiteral("_xlnm.Print_Titles")));
+        QVERIFY(xml.contains(QStringLiteral("$3:$3")));
+        QVERIFY(xml.contains(QStringLiteral("orientation=\"portrait\"")));
+        QVERIFY(xml.contains(QStringLiteral("<mergeCell ref=\"A1:G1\"")));
+    }
 }
 
 void EditingTest::archive()

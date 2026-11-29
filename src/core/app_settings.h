@@ -34,6 +34,11 @@ void setCheckUpdates(bool check);
 QDate lastUpdateCheck();
 void setLastUpdateCheck(const QDate &date);
 
+// Название библиотеки для шапки списка на списание, как оно пишется после
+// «по инвентарной книге»: «Победовской библиотеки-фил. №16». Пусто — не задано.
+QString libraryName();
+void setLibraryName(const QString &name);
+
 // Адрес для «Сообщить о проблеме».
 QString supportEmail();
 
