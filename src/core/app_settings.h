@@ -19,7 +19,7 @@ void setDataRoot(const QString &path);  // пусто — по умолчани�
 int interfaceScale();
 void setInterfaceScale(int percent);
 
-// Сколько автоматических резервных копий («перед сохранением») хранить.
+// Сколько автоматических резервных копий (при открытии и закрытии) хранить для файла.
 int keepSaveBackups();
 void setKeepSaveBackups(int count);
 
@@ -33,6 +33,11 @@ void setCheckUpdates(bool check);
 // Когда последний раз удалось проверить обновления (пусто — ни разу).
 QDate lastUpdateCheck();
 void setLastUpdateCheck(const QDate &date);
+
+// Последний открытый фонд и его лист: открываются сами при запуске программы.
+QString lastFund();
+QString lastSheet();
+void setLastFund(const QString &path, const QString &sheet = {});  // пусто — забыть
 
 // Адрес для «Сообщить о проблеме».
 QString supportEmail();

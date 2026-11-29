@@ -47,7 +47,8 @@ namespace {
 
 const QString kLastDirKey = QStringLiteral("files/lastDirectory");
 const QString kExportDirKey = QStringLiteral("files/exportDirectory");
-// Сколько автоматических копий «перед сохранением» хранить.
+// Рабочие копии прежних версий, о которых уже спрашивали.
+const QString kLegacyAskedKey = QStringLiteral("files/legacyWorkCopiesAsked");
 
 bool samePath(const QString &a, const QString &b)
 {
@@ -314,7 +315,6 @@ void DocumentController::showSettings()
         return;
     const bool restart = dialog.apply();
     m_log = core::ActionLog();  // папка программы могла смениться
-    m_workCopies = core::WorkCopies();
     if (restart) {
         QMessageBox::information(m_window, QStringLiteral("Настройки"),
                                  QStringLiteral("Новый размер интерфейса появится после перезапуска программы."));
@@ -361,7 +361,7 @@ void DocumentController::findBooks(bool afterImport)
     updateCounts();
     m_window->statusBar()->showMessage(
         QStringLiteral("Объединено %1 книг из %2 экз. Экземпляры раскрываются синей кнопкой-стрелкой слева от названия. "
-                       "Нажмите «Сохранить», чтобы запомнить это в рабочей копии.")
+                       "Нажмите «Сохранить», чтобы запомнить это в файле.")
             .arg(books)
             .arg(copies),
         12000);
@@ -387,7 +387,7 @@ void DocumentController::mergeSelectedBooks()
     log(QStringLiteral("merge"), described, rows.size());
     updateCounts();
     m_window->statusBar()->showMessage(
-        QStringLiteral("%1 экз. объединены в одну книгу. Нажмите «Сохранить», чтобы запомнить это в рабочей копии.")
+        QStringLiteral("%1 экз. объединены в одну книгу. Нажмите «Сохранить», чтобы запомнить это в файле.")
             .arg(rows.size()),
         10000);
 }
@@ -651,9 +651,9 @@ void DocumentController::cleanupReported(const QStringList &ids)
     confirm.setWindowTitle(QStringLiteral("Очистка выбывших"));
     confirm.setText(QStringLiteral(
         "Будет очищено %1 экз. — только те, что вошли в отчёт.\n\n"
-        "Их строки перейдут с листа фонда на лист «%2» в рабочей копии, а на вкладке «Выбывшие» их "
+        "Их строки перейдут с листа фонда на лист «%2» в том же файле, а на вкладке «Выбывшие» их "
         "больше не будет. Остальные книги не изменятся.\n\n"
-        "Перед этим программа сохранит изменения и сделает резервную копию рабочего файла. "
+        "Перед этим программа сохранит изменения и сделает резервную копию файла. "
         "Отменить очистку кнопкой «Отменить» нельзя, только восстановлением резервной копии.\n\n"
         "Очистить?")
                         .arg(ids.size())
@@ -690,13 +690,15 @@ void DocumentController::cleanupReported(const QStringList &ids)
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const int moved = core::WithdrawalArchive::archive(m_workbook, &sheet, records, &error);
     const bool saved = moved >= 0 && m_workbook.saveAs(m_workPath, &error);
+    if (saved)
+        m_diskModified = QFileInfo(m_workPath).lastModified();
     QApplication::restoreOverrideCursor();
     if (!saved) {
         // Файл на диске прежний: перечитываем его, чтобы в памяти не осталось полуготовых правок.
         QString reopenError;
         m_workbook.open(m_workPath, &reopenError);
         showError(QStringLiteral("Очистка не выполнена"),
-                  QStringLiteral("%1\n\nРабочий файл не изменён. Если он открыт в Excel, закройте его и "
+                  QStringLiteral("%1\n\nФайл фонда не изменён. Если он открыт в Excel, закройте его и "
                                  "попробуйте ещё раз.").arg(error));
         return;
     }
@@ -710,7 +712,7 @@ void DocumentController::cleanupReported(const QStringList &ids)
         moved);
     QMessageBox::information(
         m_window, QStringLiteral("Очистка выбывших"),
-        QStringLiteral("Очищено %1 экз. Их строки — на листе «%2» рабочей копии.\n\nРезервная копия до очистки:\n%3")
+        QStringLiteral("Очищено %1 экз. Их строки — на листе «%2» того же файла.\n\nРезервная копия до очистки:\n%3")
             .arg(moved)
             .arg(core::archiveSheetName(), QDir::toNativeSeparators(backup)));
 }
@@ -786,29 +788,78 @@ void DocumentController::open()
 
 bool DocumentController::openFile(const QString &path)
 {
-    const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix == QLatin1String("xls")) {
-        QMessageBox box(QMessageBox::Information, QStringLiteral("Старый формат Excel"),
-                        QStringLiteral("Это файл Excel 97–2003 (.xls). Программа перенесёт данные в новый файл "
-                                       ".xlsx (рабочую копию) и дальше будет работать с ним.\n\n"
-                                       "Переносятся только значения ячеек: шрифты, цвета, ширина столбцов и "
-                                       "рамки не переносятся. Исходный файл не изменится."),
-                        QMessageBox::NoButton, m_window);
-        auto *proceed = box.addButton(QStringLiteral("Продолжить"), QMessageBox::AcceptRole);
-        box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
-        box.setDefaultButton(proceed);
-        box.exec();
-        if (box.clickedButton() != proceed)
-            return false;
-    }
-
     QString error;
-    const QString workPath = m_workCopies.create(path, &error);
-    if (workPath.isEmpty()) {
+    if (!QFileInfo(path).isFile()) {
         showError(QStringLiteral("Не удалось открыть файл"),
-                  QStringLiteral("%1\n\n%2").arg(QDir::toNativeSeparators(path), error));
+                  QStringLiteral("Файл не найден:\n%1").arg(QDir::toNativeSeparators(path)));
         return false;
     }
+
+    // Правки, сделанные в прошлой версии программы, лежат в рабочей копии.
+    QString fundPath = path;
+    if (!offerLegacyWorkCopy(path, &fundPath))
+        return false;
+
+    // XLS и CSV: данные переносятся в новый файл .xlsx рядом, дальше программа работает с ним.
+    bool converted = false;
+    if (core::WorkCopies::needsConversion(fundPath)) {
+        const QString existing = core::WorkCopies::existingConverted(fundPath);
+        const QString target = core::WorkCopies::convertedPath(fundPath);
+        const bool xls = QFileInfo(fundPath).suffix().compare(QLatin1String("xls"), Qt::CaseInsensitive) == 0;
+        QMessageBox box(m_window);
+        box.setIcon(QMessageBox::Information);
+        box.setWindowTitle(xls ? QStringLiteral("Старый формат Excel") : QStringLiteral("Файл CSV"));
+        QString text = QStringLiteral("%1 Сохранять изменения в таком файле программа не умеет, поэтому перенесёт "
+                                      "данные в новый файл Excel:\n%2\n\nДальше программа будет работать с ним. "
+                                      "Исходный файл не изменится.")
+                           .arg(xls ? QStringLiteral("Это файл Excel 97–2003 (.xls).") : QStringLiteral("Это файл CSV."),
+                                QDir::toNativeSeparators(target));
+        if (xls)
+            text += QStringLiteral("\n\nПереносятся только значения ячеек: шрифты, цвета, ширина столбцов и рамки "
+                                   "не переносятся.");
+        QPushButton *useExisting = nullptr;
+        if (!existing.isEmpty()) {
+            text = QStringLiteral("Рядом уже есть файл «%1». Скорее всего, это фонд, перенесённый из «%2» раньше: "
+                                  "откройте его, чтобы продолжить работу.\n\nМожно и перенести данные заново. ")
+                       .arg(QFileInfo(existing).fileName(), QFileInfo(fundPath).fileName())
+                   + text;
+            useExisting = box.addButton(QStringLiteral("Открыть «%1»").arg(QFileInfo(existing).fileName()),
+                                        QMessageBox::AcceptRole);
+        }
+        box.setText(text);
+        auto *proceed = box.addButton(existing.isEmpty() ? QStringLiteral("Продолжить")
+                                                         : QStringLiteral("Перенести заново"),
+                                      QMessageBox::AcceptRole);
+        box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
+        box.setDefaultButton(useExisting ? useExisting : proceed);
+        box.exec();
+        if (useExisting && box.clickedButton() == useExisting) {
+            fundPath = existing;
+        } else if (box.clickedButton() == proceed) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const bool ok = core::WorkCopies::convertToXlsx(fundPath, target, &error);
+            QApplication::restoreOverrideCursor();
+            if (!ok) {
+                showError(QStringLiteral("Не удалось открыть файл"),
+                          QStringLiteral("%1\n\n%2").arg(QDir::toNativeSeparators(path), error));
+                return false;
+            }
+            fundPath = target;
+            converted = true;
+        } else {
+            return false;
+        }
+    }
+
+    // Если файл открыт в Excel, сохранить его не получится.
+    if (!converted && !confirmNotLocked(fundPath, true))
+        return false;
+    // Файл «только для чтения» (например, скопирован с диска) — программа должна уметь его сохранять.
+    QFile::setPermissions(fundPath, QFile::permissions(fundPath) | QFileDevice::WriteOwner | QFileDevice::WriteUser);
+    auto dropConverted = [&] {
+        if (converted)
+            QFile::remove(fundPath);
+    };
 
     // Файл, который программа видит впервые (нет сохранённых настроек чтения),
     // открывается через мастер импорта. Мастер читает свою копию книги, чтобы
@@ -818,8 +869,8 @@ bool DocumentController::openFile(const QString &path)
     QSet<QString> withdrawnMarks;
     {
         io::XlsxWorkbook probe;
-        if (!probe.open(workPath, &error)) {
-            QFile::remove(workPath);
+        if (!probe.open(fundPath, &error)) {
+            dropConverted();
             showError(QStringLiteral("Не удалось открыть файл"),
                       QStringLiteral("Файл «%1» не удалось прочитать как Excel-файл.\n\n%2")
                           .arg(QFileInfo(path).fileName(), error));
@@ -830,7 +881,7 @@ bool DocumentController::openFile(const QString &path)
             ImportWizard wizard(probe, QFileInfo(path).fileName(), m_window);
             if (wizard.exec() != QDialog::Accepted) {
                 probe.close();
-                QFile::remove(workPath);
+                dropConverted();
                 m_window->statusBar()->showMessage(QStringLiteral("Импорт отменён"), 5000);
                 return false;
             }
@@ -840,37 +891,194 @@ bool DocumentController::openFile(const QString &path)
         }
     }
 
-    if (!m_workbook.open(workPath, &error)) {
-        QFile::remove(workPath);
+    // Прежний фонд закрывается только теперь: до этого открытие можно было отменить.
+    if (!samePath(fundPath, m_workPath))
+        closeDocument();
+    if (!m_workbook.open(fundPath, &error)) {
+        dropConverted();
+        m_originalPath.clear();
+        m_workPath.clear();
+        m_model->setSheet({});
+        m_window->setWorkFileName({});
+        m_window->setUnsavedChanges(false);
+        m_window->booksPage()->setMessage(QStringLiteral("Файл не открыт."));
+        refreshVersions();
+        refreshSheetTabs();
         showError(QStringLiteral("Не удалось открыть файл"),
                   QStringLiteral("Файл «%1» не удалось прочитать как Excel-файл.\n\n%2")
                       .arg(QFileInfo(path).fileName(), error));
         return false;
     }
 
-    m_originalPath = path;
-    m_workPath = workPath;
-    m_window->setWorkFileName(QFileInfo(workPath).fileName());
+    m_originalPath = fundPath;
+    m_workPath = fundPath;
+    m_diskModified = QFileInfo(fundPath).lastModified();
+    m_window->setWorkFileName(QFileInfo(fundPath).fileName());
     m_window->setUnsavedChanges(false);
 
-    showWorkbook(layout, QFileInfo(path).fileName());
+    showWorkbook(layout, QFileInfo(fundPath).fileName());
     const core::FundSheet &sheet = m_model->sheet();
+
+    // Копия файла до любых изменений (если он изменился с прошлой копии).
+    QString backupNote;
+    if (core::WorkCopies::backup(fundPath, core::WorkCopies::openBackupReason(), &error, m_diskBooks,
+                                 m_diskWithdrawn, true)
+            .isEmpty())
+        backupNote = QStringLiteral(" Резервная копия не сделана: %1").arg(error);
+    else
+        core::WorkCopies::pruneBackups(fundPath, core::AppSettings::keepSaveBackups());
+    refreshVersions();
+
+    const QString where = QDir::toNativeSeparators(fundPath);
     if (imported) {
         log(QStringLiteral("import"),
-            QStringLiteral("Лист «%1», названия столбцов в строке %2. Рабочая копия: %3")
+            QStringLiteral("Лист «%1», названия столбцов в строке %2. Файл: %3%4")
                 .arg(layout.sheet)
                 .arg(layout.headerRow)
-                .arg(QFileInfo(workPath).fileName()),
+                .arg(where, backupNote),
             sheet.records.size());
     } else {
-        log(QStringLiteral("open"), QStringLiteral("Рабочая копия: %1").arg(QFileInfo(workPath).fileName()),
-            sheet.records.size());
+        log(QStringLiteral("open"), QStringLiteral("Файл: %1%2").arg(where, backupNote), sheet.records.size());
     }
+    if (!backupNote.isEmpty())
+        m_window->statusBar()->showMessage(backupNote.trimmed());
+    rememberLastFund();
     if (imported && m_model->rowCount() > 0) {
         finishImport(withdrawnMarks);
         if (core::AppSettings::offerBookGroupsAfterImport())
             findBooks(true);
     }
+    return true;
+}
+
+void DocumentController::openLastFund()
+{
+    const QString path = core::AppSettings::lastFund();
+    if (path.isEmpty() || m_workbook.isOpen())
+        return;
+    if (!QFileInfo(path).isFile()) {
+        m_window->statusBar()->showMessage(
+            QStringLiteral("Фонд, открытый в прошлый раз, не найден: %1. Откройте файл кнопкой «Открыть Excel».")
+                .arg(QDir::toNativeSeparators(path)));
+        core::AppSettings::setLastFund({});
+        return;
+    }
+    const QString sheet = core::AppSettings::lastSheet();
+    if (!openFile(path))
+        return;
+    if (sheet.isEmpty() || sheet == m_model->sheet().sheetName || !m_fundSheets.contains(sheet))
+        return;
+    for (const core::ImportLayout &layout : core::ImportLayout::loadAll(m_workbook)) {
+        if (layout.sheet == sheet) {
+            switchSheet(sheet);
+            return;
+        }
+    }
+}
+
+void DocumentController::closeDocument()
+{
+    if (m_workPath.isEmpty() || !QFileInfo::exists(m_workPath))
+        return;
+    QString error;
+    if (!core::WorkCopies::backup(m_workPath, core::WorkCopies::closeBackupReason(), &error, m_diskBooks,
+                                  m_diskWithdrawn, true)
+             .isEmpty())
+        core::WorkCopies::pruneBackups(m_workPath, core::AppSettings::keepSaveBackups());
+}
+
+void DocumentController::rememberLastFund()
+{
+    if (!m_workPath.isEmpty())
+        core::AppSettings::setLastFund(m_workPath, m_model->sheet().sheetName);
+}
+
+bool DocumentController::confirmNotLocked(const QString &path, bool allowAnyway)
+{
+    while (core::WorkCopies::isLocked(path)) {
+        QMessageBox box(m_window);
+        box.setIcon(QMessageBox::Warning);
+        box.setWindowTitle(QStringLiteral("Файл открыт в другой программе"));
+        box.setText(QStringLiteral("Файл «%1» сейчас открыт в Excel или в другой программе (или он только для "
+                                   "чтения). Пока он там открыт, BiblioHelper не сможет сохранить в него "
+                                   "изменения.\n\nЗакройте файл в Excel и нажмите «Повторить».")
+                        .arg(QFileInfo(path).fileName()));
+        auto *retry = box.addButton(QStringLiteral("Повторить"), QMessageBox::AcceptRole);
+        QPushButton *anyway = allowAnyway
+            ? box.addButton(QStringLiteral("Открыть всё равно"), QMessageBox::DestructiveRole)
+            : nullptr;
+        box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
+        box.setDefaultButton(retry);
+        box.exec();
+        if (anyway && box.clickedButton() == anyway)
+            return true;
+        if (box.clickedButton() != retry)
+            return false;
+    }
+    return true;
+}
+
+bool DocumentController::offerLegacyWorkCopy(const QString &original, QString *fundPath)
+{
+    const QString legacy = core::WorkCopies::legacyWorkCopy(original);
+    if (legacy.isEmpty())
+        return true;
+    QSettings settings;
+    QStringList asked = settings.value(kLegacyAskedKey).toStringList();
+    const QString key = QStringLiteral("%1|%2").arg(QDir::cleanPath(legacy),
+                                                    QFileInfo(legacy).lastModified().toString(Qt::ISODate));
+    if (asked.contains(key))
+        return true;
+
+    const QString when = QFileInfo(legacy).lastModified().toString(QStringLiteral("dd.MM.yyyy HH:mm"));
+    QMessageBox box(m_window);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(QStringLiteral("Правки из рабочей копии"));
+    box.setText(QStringLiteral("Раньше программа сохраняла правки не в сам файл, а в рабочую копию:\n%1\n"
+                               "(изменена %2, позже файла «%3»).\n\nТеперь программа работает прямо с файлом "
+                               "фонда. Перенести правки из рабочей копии в него? Файл до переноса сохранится в "
+                               "резервных копиях.")
+                    .arg(QDir::toNativeSeparators(legacy), when, QFileInfo(original).fileName()));
+    auto *move = box.addButton(QStringLiteral("Перенести правки"), QMessageBox::AcceptRole);
+    auto *skip = box.addButton(QStringLiteral("Открыть без них"), QMessageBox::DestructiveRole);
+    box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
+    box.setDefaultButton(move);
+    box.exec();
+    if (box.clickedButton() != move && box.clickedButton() != skip)
+        return false;
+    if (box.clickedButton() == move) {
+        QString error;
+        QString target = original;
+        if (core::WorkCopies::needsConversion(original)) {
+            // Рабочая копия XLS/CSV уже в формате .xlsx: она и станет файлом фонда.
+            target = core::WorkCopies::convertedPath(original);
+            if (!QFile::copy(legacy, target)) {
+                showError(QStringLiteral("Правки не перенесены"),
+                          QStringLiteral("Не удалось скопировать рабочую копию в %1")
+                              .arg(QDir::toNativeSeparators(target)));
+                return false;
+            }
+        } else {
+            if (!confirmNotLocked(original, false))
+                return false;
+            if (core::WorkCopies::backup(original, QStringLiteral("перед переносом правок"), &error).isEmpty()) {
+                showError(QStringLiteral("Правки не перенесены"), error);
+                return false;
+            }
+            if (!core::WorkCopies::replaceFile(original, legacy, &error)) {
+                showError(QStringLiteral("Правки не перенесены"),
+                          QStringLiteral("%1\n\nЕсли файл открыт в Excel, закройте его и откройте ещё раз. "
+                                         "Копия файла до переноса — в резервных копиях.")
+                              .arg(error));
+                return false;
+            }
+        }
+        *fundPath = target;
+        log(QStringLiteral("restore"), QStringLiteral("Правки перенесены из рабочей копии %1 в %2")
+                                           .arg(QDir::toNativeSeparators(legacy), QDir::toNativeSeparators(target)));
+    }
+    asked << key;
+    settings.setValue(kLegacyAskedKey, asked);
     return true;
 }
 
@@ -905,18 +1113,18 @@ void DocumentController::showWorkbook(const core::ImportLayout &layout, const QS
             emit m_window->withdrawnTabShown();
         updateCounts();
         m_window->statusBar()->showMessage(
-            QStringLiteral("Открыт файл «%1», лист «%2», заголовки в строке %3. Рабочая копия: %4")
+            QStringLiteral("Открыт файл «%1», лист «%2», заголовки в строке %3. Папка: %4")
                 .arg(displayName, sheetName)
                 .arg(headerRow)
-                .arg(QDir::toNativeSeparators(m_workPath)));
+                .arg(QDir::toNativeSeparators(QFileInfo(m_workPath).absolutePath())));
     } else {
         m_model->setSheet({});
         m_window->withdrawnPage()->setMessage(QStringLiteral("В файле не найден список книг."));
         m_window->booksPage()->setMessage(
             QStringLiteral("Файл открыт, но список книг в нём не найден.\n\n%1").arg(readError));
         m_window->statusBar()->showMessage(
-            QStringLiteral("Открыт файл «%1». Рабочая копия: %2")
-                .arg(displayName, QDir::toNativeSeparators(m_workPath)));
+            QStringLiteral("Открыт файл «%1». Папка: %2")
+                .arg(displayName, QDir::toNativeSeparators(QFileInfo(m_workPath).absolutePath())));
     }
     rememberDiskCounts();
     refreshVersions();
@@ -964,6 +1172,7 @@ void DocumentController::switchSheet(const QString &sheet)
             showWorkbook(layout, fileName);
             m_window->setUnsavedChanges(false);
             log(QStringLiteral("open"), QStringLiteral("Лист «%1»").arg(sheet), m_model->rowCount());
+            rememberLastFund();
             return;
         }
     }
@@ -980,6 +1189,7 @@ void DocumentController::switchSheet(const QString &sheet)
     log(QStringLiteral("import"),
         QStringLiteral("Лист «%1», названия столбцов в строке %2").arg(layout.sheet).arg(layout.headerRow),
         m_model->rowCount());
+    rememberLastFund();
     if (m_model->rowCount() > 0) {
         finishImport(marks);
         if (core::AppSettings::offerBookGroupsAfterImport())
@@ -990,13 +1200,15 @@ void DocumentController::switchSheet(const QString &sheet)
 
 void DocumentController::finishImport(const QSet<QString> &withdrawnMarks)
 {
-    // Настройки мастера и ID экземпляров сразу пишем в рабочую копию:
+    // Настройки мастера и ID экземпляров сразу пишем в файл (на скрытый лист):
     // при следующем открытии мастер уже не нужен.
     QString error;
     if (!core::CopyIds::save(m_workbook, m_model->sheet(), &error) || !m_workbook.saveAs(m_workPath, &error)) {
         m_window->statusBar()->showMessage(
-            QStringLiteral("Настройки импорта не записаны в рабочую копию: %1. Они запишутся при «Сохранить».")
+            QStringLiteral("Настройки импорта не записаны в файл: %1. Они запишутся при «Сохранить».")
                 .arg(error));
+    } else {
+        m_diskModified = QFileInfo(m_workPath).lastModified();
     }
 
     // Пометки «нет на месте» → выбытие (отдельное действие для отмены на каждую пометку).
@@ -1021,7 +1233,7 @@ void DocumentController::finishImport(const QSet<QString> &withdrawnMarks)
     updateCounts();
     m_window->statusBar()->showMessage(
         QStringLiteral("По пометкам в файле отмечено выбывшими %1 экз. Они на вкладке «Выбывшие». "
-                       "Нажмите «Сохранить», чтобы записать это в рабочую копию.")
+                       "Нажмите «Сохранить», чтобы записать это в файл.")
             .arg(total));
 }
 
@@ -1055,30 +1267,48 @@ void DocumentController::save()
     if (!m_workbook.isOpen())
         return;
     QString error;
-    // Версия файла до сохранения — в резервные копии (окно «Прошлые версии»).
-    QString backupWarning;
-    if (QFileInfo::exists(m_workPath)) {
-        QString backupError;
-        if (core::WorkCopies::backup(m_workPath, core::WorkCopies::saveBackupReason(), &backupError, m_diskBooks,
-                                     m_diskWithdrawn)
-                .isEmpty())
-            backupWarning = QStringLiteral(" Резервная копия не сделана: %1").arg(backupError);
-        else
-            core::WorkCopies::pruneBackups(m_workPath, core::AppSettings::keepSaveBackups());
+    // Файл изменили в Excel, пока он был открыт здесь: при сохранении те изменения пропадут.
+    QString backupNote;
+    const QFileInfo disk(m_workPath);
+    if (disk.exists() && m_diskModified.isValid() && disk.lastModified() != m_diskModified) {
+        QMessageBox box(m_window);
+        box.setIcon(QMessageBox::Warning);
+        box.setWindowTitle(QStringLiteral("Файл изменён в другой программе"));
+        box.setText(QStringLiteral("Файл «%1» изменили в другой программе (например, в Excel) после того, как "
+                                   "его открыли здесь. Если сохранить, файл запишется таким, каким его видно в "
+                                   "BiblioHelper, и те изменения пропадут (их копия останется в резервных "
+                                   "копиях).\n\nЧтобы оставить изменения из Excel, нажмите «Отмена», закройте "
+                                   "файл в Excel и откройте его здесь заново.")
+                        .arg(disk.fileName()));
+        auto *overwrite = box.addButton(QStringLiteral("Сохранить всё равно"), QMessageBox::DestructiveRole);
+        auto *cancel = box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
+        box.setDefaultButton(cancel);
+        box.exec();
+        if (box.clickedButton() != overwrite)
+            return;
+        if (core::WorkCopies::backup(m_workPath, QStringLiteral("перед перезаписью"), &error).isEmpty())
+            backupNote = QStringLiteral(" Резервная копия не сделана: %1").arg(error);
     }
     if (!m_model->writeChanges(m_workbook, &error) || !m_workbook.saveAs(m_workPath, &error)) {
         showError(QStringLiteral("Не удалось сохранить"),
-                  QStringLiteral("%1\n\nЕсли файл открыт в Excel, закройте его и нажмите «Сохранить» ещё раз.")
-                      .arg(error));
+                  core::WorkCopies::isLocked(m_workPath)
+                      ? QStringLiteral("Файл «%1» открыт в Excel или в другой программе. Закройте его там и нажмите "
+                                       "«Сохранить» ещё раз: правки в BiblioHelper не пропадут.\n\n%2")
+                            .arg(QFileInfo(m_workPath).fileName(), error)
+                      : QStringLiteral("%1\n\nЕсли файл открыт в Excel, закройте его и нажмите «Сохранить» ещё раз.")
+                            .arg(error));
         return;
     }
     m_model->markSaved();
+    m_diskModified = QFileInfo(m_workPath).lastModified();
     rememberDiskCounts();
     m_window->setUnsavedChanges(false);
     refreshVersions();
     log(QStringLiteral("save"),
-        QStringLiteral("В фонде %1 экз., выбывших %2.%3").arg(m_diskBooks).arg(m_diskWithdrawn).arg(backupWarning));
-    m_window->statusBar()->showMessage(QStringLiteral("Изменения сохранены в рабочую копию.") + backupWarning, 5000);
+        QStringLiteral("В фонде %1 экз., выбывших %2.%3").arg(m_diskBooks).arg(m_diskWithdrawn).arg(backupNote));
+    m_window->statusBar()->showMessage(QStringLiteral("Изменения сохранены в файл «%1».%2")
+                                           .arg(QFileInfo(m_workPath).fileName(), backupNote),
+                                       5000);
 }
 
 void DocumentController::rememberDiskCounts()
@@ -1119,7 +1349,7 @@ void DocumentController::restoreVersion(const QString &backupPath)
     QMessageBox confirm(m_window);
     confirm.setIcon(QMessageBox::Question);
     confirm.setWindowTitle(QStringLiteral("Вернуть версию"));
-    QString text = QStringLiteral("Вернуть рабочий файл к версии от %1?\n\n"
+    QString text = QStringLiteral("Вернуть файл фонда к версии от %1?\n\n"
                                   "Текущий файл программа сначала сохранит резервной копией "
                                   "(«перед восстановлением»), его тоже можно будет вернуть.")
                        .arg(when);
@@ -1130,7 +1360,7 @@ void DocumentController::restoreVersion(const QString &backupPath)
     auto *no = confirm.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
     confirm.setDefaultButton(no);
     confirm.exec();
-    if (confirm.clickedButton() != yes)
+    if (confirm.clickedButton() != yes || !confirmNotLocked(m_workPath, false))
         return;
 
     QString error;
@@ -1140,13 +1370,15 @@ void DocumentController::restoreVersion(const QString &backupPath)
         showError(QStringLiteral("Версия не возвращена"), error);
         return;
     }
-    // Новый файл кладём рядом и подменяем им рабочий: при ошибке рабочий файл остаётся прежним.
+    // Новый файл кладём рядом и подменяем им файл фонда: при ошибке файл остаётся прежним.
     const QString staged = m_workPath + QStringLiteral(".restore");
     QFile::remove(staged);
     m_workbook.close();
     bool ok = QFile::copy(backupPath, staged);
     if (ok) {
         QFile::setPermissions(staged, QFile::permissions(staged) | QFileDevice::WriteOwner | QFileDevice::WriteUser);
+        QFile::setPermissions(m_workPath, QFile::permissions(m_workPath) | QFileDevice::WriteOwner
+                                              | QFileDevice::WriteUser);
         ok = QFile::remove(m_workPath) && QFile::rename(staged, m_workPath);
     }
     if (!ok) {
@@ -1155,7 +1387,7 @@ void DocumentController::restoreVersion(const QString &backupPath)
             QFile::copy(safety, m_workPath);
         m_workbook.open(m_workPath, &error);
         showError(QStringLiteral("Версия не возвращена"),
-                  QStringLiteral("Не удалось заменить рабочий файл. Если он открыт в Excel, закройте его и "
+                  QStringLiteral("Не удалось заменить файл фонда. Если он открыт в Excel, закройте его и "
                                  "попробуйте ещё раз."));
         return;
     }
@@ -1163,6 +1395,7 @@ void DocumentController::restoreVersion(const QString &backupPath)
         showError(QStringLiteral("Версия не возвращена"), error);
         return;
     }
+    m_diskModified = QFileInfo(m_workPath).lastModified();
     showWorkbook(core::ImportLayout::load(m_workbook), QFileInfo(m_originalPath).fileName());
     m_window->setUnsavedChanges(false);
     log(QStringLiteral("restore"),
@@ -1267,8 +1500,7 @@ void DocumentController::saveAs()
         return;
 
     QSettings settings;
-    const QString startDir = settings.value(kLastDirKey, QDir::homePath()).toString();
-    const QString suggested = QDir(startDir).filePath(QFileInfo(m_workPath).fileName());
+    const QString suggested = m_workPath;
     QString path = QFileDialog::getSaveFileName(m_window, QStringLiteral("Сохранить как"), suggested,
                                                 QStringLiteral("Файлы Excel (*.xlsx)"));
     if (path.isEmpty())
@@ -1276,10 +1508,8 @@ void DocumentController::saveAs()
     if (QFileInfo(path).suffix().compare(QLatin1String("xlsx"), Qt::CaseInsensitive) != 0)
         path += QStringLiteral(".xlsx");
 
-    if (samePath(path, m_originalPath)) {
-        showError(QStringLiteral("Это исходный файл"),
-                  QStringLiteral("Исходный файл программа не перезаписывает, чтобы его можно было "
-                                 "открыть заново.\n\nВыберите другое имя или другую папку."));
+    if (samePath(path, m_workPath)) {
+        save();
         return;
     }
 
@@ -1291,10 +1521,15 @@ void DocumentController::saveAs()
     m_model->markSaved();
     log(QStringLiteral("save"), QStringLiteral("Сохранён как %1").arg(QDir::toNativeSeparators(path)));
     settings.setValue(kLastDirKey, QFileInfo(path).absolutePath());
-    // Дальше программа работает с новым файлом.
+    // Дальше программа работает с новым файлом. Прежний закрывается (с резервной копией).
+    closeDocument();
     m_workPath = path;
+    m_originalPath = path;
+    m_diskModified = QFileInfo(path).lastModified();
     m_window->setWorkFileName(QFileInfo(path).fileName());
     m_window->setUnsavedChanges(false);
+    rememberLastFund();
+    refreshVersions();
     m_window->statusBar()->showMessage(
         QStringLiteral("Файл сохранён: %1").arg(QDir::toNativeSeparators(path)), 8000);
 }
@@ -1307,7 +1542,7 @@ bool DocumentController::confirmDiscardChanges()
     QMessageBox box(m_window);
     box.setIcon(QMessageBox::Question);
     box.setWindowTitle(QStringLiteral("Несохранённые изменения"));
-    box.setText(QStringLiteral("В рабочем файле есть несохранённые изменения. Что сделать?"));
+    box.setText(QStringLiteral("В фонде есть несохранённые изменения. Что сделать?"));
     auto *saveButton = box.addButton(QStringLiteral("Сохранить"), QMessageBox::AcceptRole);
     auto *discard = box.addButton(QStringLiteral("Не сохранять"), QMessageBox::DestructiveRole);
     box.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);

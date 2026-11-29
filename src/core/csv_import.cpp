@@ -178,7 +178,7 @@ bool CsvImport::writeXlsx(const Table &table, const QString &path, QString *erro
     for (int c = 1; c <= width; ++c)
         doc.setColumnWidth(c, c == 2 ? 50 : 14);
     if (!doc.saveAs(path)) {
-        setError(error, QStringLiteral("Не удалось записать рабочую копию: %1").arg(path));
+        setError(error, QStringLiteral("Не удалось записать файл: %1").arg(path));
         return false;
     }
     return true;
