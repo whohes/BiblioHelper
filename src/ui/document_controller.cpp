@@ -24,6 +24,8 @@
 #include "filter_header_view.h"
 #include "filter_popup.h"
 
+#include <QBuffer>
+#include <QPixmap>
 #include <QCheckBox>
 #include <QCursor>
 #include <QSysInfo>
@@ -36,6 +38,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QApplication>
+#include <QBuffer>
+#include <QPixmap>
 #include <QLocale>
 #include <QMap>
 #include <QScreen>
@@ -329,8 +333,19 @@ void DocumentController::reportProblem()
     report.appVersion = QApplication::applicationVersion();
     report.system = QStringLiteral("%1 (%2)").arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture());
     report.fund = m_originalPath.isEmpty() ? QString() : QFileInfo(m_originalPath).fileName();
-    report.log = m_log.read(20);
+    report.log = m_log.read(200);
+    // Снимок окна — до открытия формы, чтобы на нём было то, о чём пишут.
+    const QPixmap shot = m_window->grab();
+    if (!shot.isNull()) {
+        QBuffer png(&report.screenshotPng);
+        png.open(QIODevice::WriteOnly);
+        shot.save(&png, "PNG");
+    }
     ProblemReportDialog dialog(report, m_window);
+    connect(&dialog, &ProblemReportDialog::sendFinished, this, [this](bool ok, const QString &details) {
+        if (!ok)
+            log(QStringLiteral("error"), QStringLiteral("Сообщение о проблеме не отправлено: %1").arg(details));
+    });
     dialog.exec();
 }
 

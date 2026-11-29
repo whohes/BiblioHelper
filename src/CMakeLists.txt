@@ -1,3 +1,26 @@
+# Служебный почтовый ящик для «Сообщить о проблеме» (письмо уходит на
+# bibliohelpers@gmail.com). Задаётся при сборке: -DBIBLIOHELPER_SMTP_USER=…
+# или переменными окружения с теми же именами (в CI — секреты GitHub).
+# В репозиторий не попадает; без него кнопка «Отправить» сообщит, что отправка
+# в этой сборке не настроена.
+set(BIBLIOHELPER_SMTP_HOST "smtp.gmail.com" CACHE STRING "SMTP-сервер служебного ящика")
+set(BIBLIOHELPER_SMTP_USER "$ENV{BIBLIOHELPER_SMTP_USER}" CACHE STRING "Служебный ящик для сообщений о проблемах")
+set(BIBLIOHELPER_SMTP_PASSWORD "$ENV{BIBLIOHELPER_SMTP_PASSWORD}" CACHE STRING "Пароль приложения служебного ящика")
+# Google показывает пароль приложения группами через пробел — пробелы не нужны.
+string(REPLACE " " "" BIBLIOHELPER_SMTP_PASSWORD_CLEAN "${BIBLIOHELPER_SMTP_PASSWORD}")
+string(STRIP "${BIBLIOHELPER_SMTP_USER}" BIBLIOHELPER_SMTP_USER)
+foreach(_value IN ITEMS "${BIBLIOHELPER_SMTP_USER}" "${BIBLIOHELPER_SMTP_PASSWORD_CLEAN}")
+    if(_value MATCHES "[\"\\\\]")
+        message(FATAL_ERROR "В данных служебного ящика не должно быть кавычек и обратной косой черты")
+    endif()
+endforeach()
+if(BIBLIOHELPER_SMTP_USER STREQUAL "" OR BIBLIOHELPER_SMTP_PASSWORD_CLEAN STREQUAL "")
+    message(STATUS "Служебный ящик не задан: «Сообщить о проблеме» не сможет отправлять письма")
+else()
+    message(STATUS "Служебный ящик для сообщений о проблемах: задан")
+endif()
+configure_file(core/support_mail_config.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/support_mail_config.h @ONLY)
+
 # Библиотека с логикой и работой с файлами: её же подключают автотесты.
 add_library(bh_core STATIC
     core/action_log.h
@@ -18,6 +41,12 @@ add_library(bh_core STATIC
     core/import_layout.cpp
     core/problem_report.h
     core/problem_report.cpp
+    core/mail_message.h
+    core/mail_message.cpp
+    core/smtp_sender.h
+    core/smtp_sender.cpp
+    core/support_mail.h
+    core/support_mail.cpp
     core/withdrawal_archive.h
     core/withdrawal_archive.cpp
     core/withdrawal_report.h
@@ -39,9 +68,10 @@ add_library(bh_core STATIC
     models/fund_filter_proxy.h
     models/fund_filter_proxy.cpp
 )
-target_include_directories(bh_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(bh_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(bh_core
-    PUBLIC  Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Gui
+    PUBLIC  Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Network
     PRIVATE OpenXLSX::OpenXLSX QXlsx::QXlsx xls)
 # pugixml (внутри OpenXLSX) — для правки XML листа при добавлении строк.
 if(TARGET pugixml-static)
