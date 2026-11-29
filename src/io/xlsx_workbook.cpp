@@ -425,7 +425,8 @@ bool XlsxWorkbook::archiveRows(const QString &sheet, const QVector<int> &rows, i
     }
 }
 
-bool XlsxWorkbook::setReportLayout(const QString &sheet, int headerRow, const QString &filterRef, QString *error)
+bool XlsxWorkbook::setReportLayout(const QString &sheet, int headerRow, const QString &filterRef, QString *error,
+                                   bool landscape)
 {
     if (!isOpen()) {
         setError(error, QStringLiteral("Файл не открыт"));
@@ -433,7 +434,7 @@ bool XlsxWorkbook::setReportLayout(const QString &sheet, int headerRow, const QS
     }
     try {
         auto ws = m_doc->workbook().worksheet(toUtf8(sheet));
-        sheetxml::setReportLayout(XmlAccess::of(ws).document_element(), headerRow, filterRef);
+        sheetxml::setReportLayout(XmlAccess::of(ws).document_element(), headerRow, filterRef, landscape);
         return true;
     } catch (const std::exception &e) {
         setError(error, QStringLiteral("Не удалось настроить печать: %1").arg(fromUtf8(e.what())));

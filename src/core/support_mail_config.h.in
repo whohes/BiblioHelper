@@ -1,0 +1,6 @@
+// Создаётся CMake из support_mail_config.h.in при настройке сборки.
+// В репозиторий не попадает: здесь данные служебного почтового ящика.
+#pragma once
+#define BH_SMTP_HOST "@BIBLIOHELPER_SMTP_HOST@"
+#define BH_SMTP_USER "@BIBLIOHELPER_SMTP_USER@"
+#define BH_SMTP_PASSWORD "@BIBLIOHELPER_SMTP_PASSWORD_CLEAN@"

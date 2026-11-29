@@ -91,7 +91,8 @@ public:
                      QString *error = nullptr);
 
     // Альбомная печать по ширине, закреплённая шапка и автофильтр (для отчётов).
-    bool setReportLayout(const QString &sheet, int headerRow, const QString &filterRef, QString *error = nullptr);
+    bool setReportLayout(const QString &sheet, int headerRow, const QString &filterRef, QString *error = nullptr,
+                         bool landscape = true);
     // Ширина столбца в символах (как в Excel).
     bool setColumnWidth(const QString &sheet, int column, double width, QString *error = nullptr);
     // Расширить автофильтр (начинается в headerRow) вправо до lastColumn.

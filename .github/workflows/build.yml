@@ -67,6 +67,12 @@ jobs:
 
       - name: Настроить сборку
         shell: pwsh
+        # Служебный ящик для «Сообщить о проблеме» — секреты репозитория
+        # (Settings → Secrets and variables → Actions). Без них сборка
+        # проходит, но отправка сообщений в ней не работает.
+        env:
+          BIBLIOHELPER_SMTP_USER: ${{ secrets.BIBLIOHELPER_SMTP_USER }}
+          BIBLIOHELPER_SMTP_PASSWORD: ${{ secrets.BIBLIOHELPER_SMTP_PASSWORD }}
         run: >
           cmake -S . -B build -G "MinGW Makefiles"
           -DCMAKE_BUILD_TYPE=Release
