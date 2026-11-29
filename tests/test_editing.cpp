@@ -38,6 +38,10 @@ private slots:
     void report();
     void archive();
     void bookGroups();
+    void nextInventoryNumber();
+    void addCopies();
+    void noteFields();
+    void noteFieldBeforePendingStatus();
 
 private:
     static QString dataPath(const QString &name)
@@ -716,6 +720,221 @@ void EditingTest::bookGroups()
     }
     QVERIFY(grouped > 0);
     QCOMPARE(bh::core::countBooks(again, {0, 1}), 1);
+}
+
+
+void EditingTest::nextInventoryNumber()
+{
+    using bh::core::nextInventoryNumber;
+    QCOMPARE(nextInventoryNumber(QVariant(qlonglong(33516))), QVariant(qlonglong(33517)));
+    QCOMPARE(nextInventoryNumber(QVariant(33516.0)), QVariant(qlonglong(33517)));
+    QCOMPARE(nextInventoryNumber(QVariant(QStringLiteral("33516-1"))), QVariant(QStringLiteral("33516-2")));
+    QCOMPARE(nextInventoryNumber(QVariant(QStringLiteral("0099"))), QVariant(QStringLiteral("0100")));
+    QCOMPARE(nextInventoryNumber(QVariant(QStringLiteral("бр 12"))), QVariant(QStringLiteral("бр 13")));
+    QCOMPARE(nextInventoryNumber(QVariant(QStringLiteral("б/н"))), QVariant(QStringLiteral("б/н")));
+}
+
+void EditingTest::addCopies()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString work = tmp.filePath(QStringLiteral("work.xlsx"));
+    const QString saved = tmp.filePath(QStringLiteral("saved.xlsx"));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_bogdanovka_2025.xlsx")), work));
+
+    int count = 0;
+    int lastExcelRow = 0;
+    int author = -1;
+    int inventory = -1;
+    {
+        XlsxWorkbook wb;
+        FundSheet sheet;
+        QVERIFY(openSheet(wb, work, &sheet));
+        CopyIds::assign(&sheet, {});
+        count = sheet.records.size();
+        lastExcelRow = sheet.records.last().excelRow;
+        author = sheet.columnIndex(ColumnRole::AuthorTitle);
+        inventory = sheet.columnIndex(ColumnRole::Inventory);
+
+        bh::models::FundTableModel model;
+        model.setSheet(sheet);
+        QVector<QVector<QVariant>> copies;
+        for (int i = 0; i < 4; ++i) {
+            QVector<QVariant> values(sheet.columns.size());
+            values[author] = QStringLiteral("Тестов Т. Четыре экземпляра");
+            values[inventory] = qlonglong(999100 + i);
+            copies.push_back(values);
+        }
+        const int first = model.addRecords(copies, true);
+        QCOMPARE(first, count);
+        QCOMPARE(model.rowCount(), count + 4);
+        const QString book = model.bookIdOf(first);
+        QVERIFY(!book.isEmpty());
+        QCOMPARE(model.bookRows(book).size(), 4);
+
+        // Отмена убирает все четыре строки разом.
+        model.undo();
+        QCOMPARE(model.rowCount(), count);
+        QVERIFY(!model.isModified());
+        QVERIFY(model.bookRows(book).isEmpty());
+
+        model.addRecords(copies, true);
+        QString error;
+        QVERIFY2(model.writeChanges(wb, &error), qPrintable(error));
+        QVERIFY2(wb.saveAs(saved, &error), qPrintable(error));
+        model.markSaved();
+    }
+
+    XlsxWorkbook wb;
+    FundSheet sheet;
+    QVERIFY(openSheet(wb, saved, &sheet));
+    QCOMPARE(sheet.records.size(), count + 4);
+    QCOMPARE(CopyIds::assign(&sheet, CopyIds::load(wb)), 0);
+    QString book;
+    for (int i = 0; i < 4; ++i) {
+        const auto &record = sheet.records.at(count + i);
+        QCOMPARE(record.excelRow, lastExcelRow + 1 + i);
+        QCOMPARE(bh::core::displayText(record.values.at(inventory)), QString::number(999100 + i));
+        QVERIFY(!record.bookId.isEmpty());
+        if (i == 0)
+            book = record.bookId;
+        QCOMPARE(record.bookId, book);
+    }
+}
+
+void EditingTest::noteFields()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString work = tmp.filePath(QStringLiteral("work.xlsx"));
+    const QString saved = tmp.filePath(QStringLiteral("saved.xlsx"));
+    const QString saved2 = tmp.filePath(QStringLiteral("saved2.xlsx"));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_bogdanovka_2025.xlsx")), work));
+
+    int noteExcelCol = 0;
+    int count = 0;
+    QString sheetName;
+    int headerRow = 0;
+    {
+        XlsxWorkbook wb;
+        FundSheet sheet;
+        QVERIFY(openSheet(wb, work, &sheet));
+        CopyIds::assign(&sheet, {});
+        count = sheet.records.size();
+        sheetName = sheet.sheetName;
+        headerRow = sheet.headerRow;
+        const int columns = sheet.columns.size();
+
+        bh::models::FundTableModel model;
+        model.setSheet(sheet);
+        QVERIFY(model.noteTitleError(QStringLiteral("Где стоит")).isEmpty());
+        // Такой столбец уже есть.
+        QVERIFY(!model.noteTitleError(model.sheet().columns.at(0).title.toUpper()).isEmpty());
+        QVERIFY(model.noteTitleError(QStringLiteral("  ")).size() > 0);
+
+        const int note = model.addNoteColumn(QStringLiteral("Примечание"));
+        QCOMPARE(note, columns);
+        QCOMPARE(model.columnCount(), columns + 1);
+        QVERIFY(model.isModified());
+        noteExcelCol = model.sheet().columns.at(note).excelColumn;
+        // Пока «Статуса» в файле нет, он сдвигается за новое поле.
+        const int status = model.sheet().columnIndex(ColumnRole::Status);
+        QCOMPARE(model.sheet().columns.at(status).excelColumn, noteExcelCol + 1);
+        QCOMPARE(model.addNoteColumn(QStringLiteral("примечание")), -1);
+
+        // Пустое поле можно убрать, а заполненное — нет.
+        const int spare = model.addNoteColumn(QStringLiteral("Лишнее"));
+        QVERIFY(spare > note);
+        QVERIFY(model.removeNoteColumn(spare));
+        QCOMPARE(model.columnCount(), columns + 1);
+
+        QVector<QVariant> values = model.sheet().records.at(5).values;
+        values[note] = QStringLiteral("на верхней полке");
+        QVERIFY(model.updateRecord(5, values));
+        QVERIFY(!model.removeNoteColumn(note));
+        QCOMPARE(model.filledCount(note), 1);
+
+        QString error;
+        QVERIFY2(model.writeChanges(wb, &error), qPrintable(error));
+        QVERIFY2(wb.saveAs(saved, &error), qPrintable(error));
+        model.markSaved();
+        QVERIFY(!model.isModified());
+    }
+
+    {
+        XlsxWorkbook wb;
+        FundSheet sheet;
+        QVERIFY(openSheet(wb, saved, &sheet));
+        QCOMPARE(sheet.records.size(), count);
+        QCOMPARE(wb.cellValue(sheetName, headerRow, noteExcelCol).toString(), QStringLiteral("Примечание"));
+        const QVector<int> notes = sheet.noteColumns();
+        QCOMPARE(notes.size(), 1);
+        const int note = notes.first();
+        QVERIFY(sheet.columns.at(note).inFile);
+        QCOMPARE(sheet.columns.at(note).excelColumn, noteExcelCol);
+        QCOMPARE(bh::core::displayText(sheet.records.at(5).values.at(note)), QStringLiteral("на верхней полке"));
+        // Прочитанное поле — снова поле для примечаний; «Статус» по-прежнему за ним.
+        QCOMPARE(sheet.columns.at(sheet.columnIndex(ColumnRole::Status)).excelColumn, noteExcelCol + 1);
+
+        CopyIds::assign(&sheet, CopyIds::load(wb));
+        bh::models::FundTableModel model;
+        model.setSheet(sheet);
+        QVERIFY(model.renameNoteColumn(note, QStringLiteral("Где стоит")));
+        QString error;
+        QVERIFY2(model.writeChanges(wb, &error), qPrintable(error));
+        QVERIFY2(wb.saveAs(saved2, &error), qPrintable(error));
+    }
+
+    XlsxWorkbook wb;
+    FundSheet sheet;
+    QVERIFY(openSheet(wb, saved2, &sheet));
+    QCOMPARE(wb.cellValue(sheetName, headerRow, noteExcelCol).toString(), QStringLiteral("Где стоит"));
+    QCOMPARE(sheet.noteColumns().size(), 1);
+    QCOMPARE(sheet.columns.at(sheet.noteColumns().first()).title, QStringLiteral("Где стоит"));
+}
+
+void EditingTest::noteFieldBeforePendingStatus()
+{
+    // Выбытие и новое поле в одном сохранении: оба столбца в Excel, по порядку.
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString work = tmp.filePath(QStringLiteral("work.xlsx"));
+    const QString saved = tmp.filePath(QStringLiteral("saved.xlsx"));
+    QVERIFY(QFile::copy(dataPath(QStringLiteral("fund_bobrinka.xlsx")), work));
+
+    int noteExcelCol = 0;
+    int statusExcelCol = 0;
+    {
+        XlsxWorkbook wb;
+        FundSheet sheet;
+        QVERIFY(openSheet(wb, work, &sheet));
+        CopyIds::assign(&sheet, {});
+        bh::models::FundTableModel model;
+        model.setSheet(sheet);
+        QCOMPARE(model.withdraw({3}, QDate(2026, 11, 29), QStringLiteral("ветхость"), {}), 1);
+        const int note = model.addNoteColumn(QStringLiteral("Где стоит"));
+        QVERIFY(note >= 0);
+        // Добавленные после выбытия значения отмены не ломаются.
+        model.undo();
+        QVERIFY(model.isModified());  // поле осталось
+        QCOMPARE(model.withdraw({3}, QDate(2026, 11, 29), QStringLiteral("ветхость"), {}), 1);
+        noteExcelCol = model.sheet().columns.at(note).excelColumn;
+        statusExcelCol = model.sheet().columns.at(model.sheet().columnIndex(ColumnRole::Status)).excelColumn;
+        QCOMPARE(statusExcelCol, noteExcelCol + 1);
+        QString error;
+        QVERIFY2(model.writeChanges(wb, &error), qPrintable(error));
+        QVERIFY2(wb.saveAs(saved, &error), qPrintable(error));
+    }
+
+    XlsxWorkbook wb;
+    FundSheet sheet;
+    QVERIFY(openSheet(wb, saved, &sheet));
+    QCOMPARE(wb.cellValue(sheet.sheetName, sheet.headerRow, noteExcelCol).toString(), QStringLiteral("Где стоит"));
+    QCOMPARE(wb.cellValue(sheet.sheetName, sheet.headerRow, statusExcelCol).toString(), QStringLiteral("Статус"));
+    const int status = sheet.columnIndex(ColumnRole::Status);
+    QVERIFY(sheet.columns.at(status).inFile);
+    QCOMPARE(sheet.columns.at(status).excelColumn, statusExcelCol);
+    QCOMPARE(sheet.noteColumns().size(), 1);
 }
 
 QTEST_GUILESS_MAIN(EditingTest)

@@ -106,6 +106,8 @@ add_executable(BiblioHelper WIN32
     ui/filter_popup.cpp
     ui/record_dialog.h
     ui/record_dialog.cpp
+    ui/note_fields_dialog.h
+    ui/note_fields_dialog.cpp
     ui/withdraw_dialog.h
     ui/withdraw_dialog.cpp
     ui/write_off_dialog.h

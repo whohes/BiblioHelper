@@ -34,6 +34,7 @@ enum class ColumnRole {
     WithdrawDate,   // дата выбытия (QDate); хранится в скрытом листе, не в Excel
     WithdrawReason, // причина выбытия
     WithdrawNote,   // примечание к выбытию
+    Note,           // поле для примечаний, которое добавил пользователь («Где стоит»…): обычный столбец Excel
     Other,
 };
 
@@ -45,6 +46,8 @@ struct FundColumn
     // false — столбца ещё нет в файле (например, «Статус» до первого выбытия):
     // заголовок запишется при сохранении.
     bool inFile = true;
+    // Заголовок переименован в программе: записать в Excel при сохранении.
+    bool titleChanged = false;
 };
 
 // Одна запись фонда = одна строка Excel = один экземпляр.
@@ -66,6 +69,12 @@ struct FundSheet
 
     // Индекс столбца с ролью или -1.
     int columnIndex(ColumnRole role) const;
+
+    // Поля для примечаний, которые добавил пользователь (индексы столбцов).
+    QVector<int> noteColumns() const;
+    // Номер столбца Excel для нового поля: сразу после последнего столбца
+    // таблицы (ещё не записанный «Статус» сдвигается за него).
+    int nextExcelColumn() const;
 
     // Экземпляр выбыл: у него есть дата выбытия.
     bool isWithdrawn(const FundRecord &record) const;
@@ -129,6 +138,11 @@ QVariant valueFromInput(const QString &text, ColumnRole role, const QVariant &pr
 bool parseRubles(const QString &text, double *rubles);
 // Цена в рублях: число, «131,6», «2р20к». false — «б/ц», «нет», пусто.
 bool priceInRubles(const QVariant &value, double *rubles);
+
+// Следующий инвентарный номер для очередного экземпляра: увеличивается
+// последнее число в номере («33516» → «33517», «33516-1» → «33516-2»,
+// «0099» → «0100»). Номер без цифр («б/н», «бр») остаётся прежним.
+QVariant nextInventoryNumber(const QVariant &inventory);
 
 // Текст ячейки для показа: лишние пробелы убраны, числа без «.0».
 QString displayText(const QVariant &value);

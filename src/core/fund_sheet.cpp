@@ -80,6 +80,55 @@ int FundSheet::columnIndex(ColumnRole role) const
     return -1;
 }
 
+QVector<int> FundSheet::noteColumns() const
+{
+    QVector<int> result;
+    for (int i = 0; i < columns.size(); ++i) {
+        if (columns.at(i).role == ColumnRole::Note)
+            result.push_back(i);
+    }
+    return result;
+}
+
+int FundSheet::nextExcelColumn() const
+{
+    int last = 0;
+    for (const FundColumn &column : columns) {
+        if (column.excelColumn <= 0)
+            continue;
+        if (!column.inFile && column.role == ColumnRole::Status)
+            continue;  // «Статус» ещё не в файле: встанет после нового поля
+        last = std::max(last, column.excelColumn);
+    }
+    return last + 1;
+}
+
+QVariant nextInventoryNumber(const QVariant &inventory)
+{
+    if (inventory.type() == QVariant::LongLong || inventory.type() == QVariant::Int)
+        return inventory.toLongLong() + 1;
+    if (inventory.type() == QVariant::Double) {
+        const double d = inventory.toDouble();
+        if (std::floor(d) == d)
+            return qlonglong(d) + 1;
+        return inventory;
+    }
+    const QString text = displayText(inventory);
+    static const QRegularExpression lastNumber(QStringLiteral("(\\d+)(\\D*)$"));
+    const QRegularExpressionMatch m = lastNumber.match(text);
+    if (!m.hasMatch())
+        return inventory;
+    const QString digits = m.captured(1);
+    bool ok = false;
+    const qlonglong value = digits.toLongLong(&ok);
+    if (!ok)
+        return inventory;
+    QString next = QString::number(value + 1);
+    if (next.size() < digits.size())
+        next = next.rightJustified(digits.size(), QLatin1Char('0'));
+    return text.left(m.capturedStart(1)) + next + m.captured(2);
+}
+
 QString normalizeForSearch(const QString &text)
 {
     QString s = text.toLower();
@@ -320,7 +369,8 @@ void FundSheetReader::addWithdrawalColumns(FundSheet *sheet)
     add(lastColumn + 1, QStringLiteral("Статус"), ColumnRole::Status, false);
     add(0, QStringLiteral("Дата выбытия"), ColumnRole::WithdrawDate, false);
     add(0, QStringLiteral("Причина выбытия"), ColumnRole::WithdrawReason, false);
-    add(0, QStringLiteral("Примечание"), ColumnRole::WithdrawNote, false);
+    // «Примечание» оставляем свободным для поля пользователя.
+    add(0, QStringLiteral("Примечание к выбытию"), ColumnRole::WithdrawNote, false);
 }
 
 bool FundSheet::isWithdrawn(const FundRecord &record) const

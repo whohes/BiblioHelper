@@ -65,7 +65,8 @@ QTableWidget *plainTable(QWidget *parent)
 
 bool isSingleRole(core::ColumnRole role)
 {
-    return role != core::ColumnRole::Mark && role != core::ColumnRole::Other && role != core::ColumnRole::Status;
+    return role != core::ColumnRole::Mark && role != core::ColumnRole::Other && role != core::ColumnRole::Status
+        && role != core::ColumnRole::Note;
 }
 
 } // namespace

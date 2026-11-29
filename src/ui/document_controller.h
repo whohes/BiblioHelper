@@ -46,6 +46,7 @@ private slots:
     void showColumnFilter(FundTablePage *page, models::FundFilterProxy *proxy, int column,
                           const QPoint &globalPos);
     void addBook();
+    void editNoteFields();
     void editSelected();
     void editRow(int modelRow);
     void finishImport(const QSet<QString> &withdrawnMarks);
@@ -81,6 +82,10 @@ private slots:
 
 private:
     bool confirmDiscardChanges();
+    // Новое поле для примечаний из карточки книги; -1 — не добавлено (*error — почему).
+    int addNoteField(const QString &title, QString *error);
+    // После изменения полей: видимость и порядок столбцов в таблицах.
+    void noteFieldsChanged(const QString &description);
     // Файл открыт в Excel: просит закрыть его там. false — пользователь отказался.
     bool confirmNotLocked(const QString &path, bool allowAnyway);
     // Правки, сделанные прежней версией программы в «Рабочие файлы», — в файл фонда.

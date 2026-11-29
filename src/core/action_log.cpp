@@ -29,6 +29,7 @@ QString ActionLog::actionTitle(const QString &action)
         {QStringLiteral("import"), QStringLiteral("Импорт")},
         {QStringLiteral("add"), QStringLiteral("Добавление книги")},
         {QStringLiteral("edit"), QStringLiteral("Изменение")},
+        {QStringLiteral("fields"), QStringLiteral("Поля для примечаний")},
         {QStringLiteral("withdraw"), QStringLiteral("Выбытие")},
         {QStringLiteral("return"), QStringLiteral("Возврат в фонд")},
         {QStringLiteral("merge"), QStringLiteral("Объединение в книгу")},

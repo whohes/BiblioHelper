@@ -10,6 +10,7 @@
 #include "core/withdrawal_archive.h"
 #include "core/withdrawal_report.h"
 #include "fund_table_page.h"
+#include "note_fields_dialog.h"
 #include "record_dialog.h"
 #include "withdraw_dialog.h"
 #include "write_off_dialog.h"
@@ -124,6 +125,7 @@ DocumentController::DocumentController(MainWindow *window)
     }
 
     connect(window, &MainWindow::addBookRequested, this, &DocumentController::addBook);
+    connect(window, &MainWindow::noteFieldsRequested, this, &DocumentController::editNoteFields);
     connect(window, &MainWindow::editRequested, this, &DocumentController::editSelected);
     connect(window, &MainWindow::undoRequested, this, &DocumentController::undo);
     connect(window, &MainWindow::withdrawRequested, this, &DocumentController::withdrawSelected);
@@ -235,12 +237,59 @@ void DocumentController::addBook()
 
     RecordDialog dialog(sheet, values, 0, m_window);
     dialog.setDuplicateCheck([this](const QString &inv) { return duplicateInventoryText(inv, {}); });
+    dialog.setAddField([this](const QString &title, QString *error) { return addNoteField(title, error); });
     if (dialog.exec() != QDialog::Accepted)
         return;
-    const int row = m_model->addRecord(dialog.values());
-    log(QStringLiteral("add"), describeRecord(dialog.values()), 1);
+    // Каждый экземпляр — своя строка Excel; несколько экземпляров — одна книга.
+    const QVector<QVector<QVariant>> copies = dialog.copies();
+    const int row = m_model->addRecords(copies, true);
+    QStringList described;
+    for (const auto &copy : copies)
+        described << describeRecord(copy);
+    log(QStringLiteral("add"), described.join(QStringLiteral("; ")), copies.size());
     selectRecord(m_model->index(row, 0).data(models::FundTableModel::IdRole).toString());
-    m_window->statusBar()->showMessage(QStringLiteral("Книга добавлена. Нажмите «Сохранить», чтобы записать её в Excel."), 10000);
+    m_window->statusBar()->showMessage(
+        copies.size() > 1
+            ? QStringLiteral("Книга добавлена: %1 экз., по строке на экземпляр. Нажмите «Сохранить», чтобы записать их в Excel.")
+                  .arg(copies.size())
+            : QStringLiteral("Книга добавлена. Нажмите «Сохранить», чтобы записать её в Excel."),
+        10000);
+}
+
+int DocumentController::addNoteField(const QString &title, QString *error)
+{
+    const QString problem = m_model->noteTitleError(title);
+    if (!problem.isEmpty()) {
+        if (error)
+            *error = problem;
+        return -1;
+    }
+    const int column = m_model->addNoteColumn(title);
+    if (column < 0) {
+        if (error)
+            *error = QStringLiteral("Поле не добавлено: файл не открыт.");
+        return -1;
+    }
+    noteFieldsChanged(QStringLiteral("Добавлено поле «%1»").arg(title.simplified()));
+    return column;
+}
+
+void DocumentController::editNoteFields()
+{
+    if (!m_workbook.isOpen() || m_model->columnCount() == 0)
+        return;
+    NoteFieldsDialog dialog(m_model, m_window);
+    connect(&dialog, &NoteFieldsDialog::fieldsChanged, this, &DocumentController::noteFieldsChanged);
+    dialog.exec();
+}
+
+void DocumentController::noteFieldsChanged(const QString &description)
+{
+    updateColumnVisibility();
+    updateCounts();
+    log(QStringLiteral("fields"), description);
+    m_window->statusBar()->showMessage(
+        QStringLiteral("%1. В Excel поле появится после «Сохранить».").arg(description), 10000);
 }
 
 QVector<int> DocumentController::selectedModelRows(QTableView *table, models::FundFilterProxy *proxy) const
@@ -280,6 +329,7 @@ void DocumentController::editRow(int modelRow)
     const core::FundRecord record = m_model->sheet().records.at(modelRow);
     RecordDialog dialog(m_model->sheet(), record.values, record.excelRow, m_window);
     dialog.setDuplicateCheck([this, id](const QString &inv) { return duplicateInventoryText(inv, id); });
+    dialog.setAddField([this](const QString &title, QString *error) { return addNoteField(title, error); });
     if (dialog.exec() != QDialog::Accepted)
         return;
     const int row = m_model->rowForId(id);
@@ -502,6 +552,24 @@ void DocumentController::updateColumnVisibility()
         if (c < 0 || after < 0)
             continue;
         header->moveSection(header->visualIndex(c), ++after);
+    }
+    // Поля для примечаний, добавленные сейчас, стоят в конце списка столбцов:
+    // на экране показываем их сразу за последним столбцом Excel, как в файле.
+    for (QTableView *table : {books, withdrawn}) {
+        QHeaderView *h = table->horizontalHeader();
+        for (int c = 0; c < sheet.columns.size(); ++c) {
+            const core::FundColumn &column = sheet.columns.at(c);
+            if (column.role != ColumnRole::Note || column.inFile)
+                continue;
+            int target = -1;
+            for (int other = 0; other < sheet.columns.size(); ++other) {
+                const core::FundColumn &o = sheet.columns.at(other);
+                if (other != c && o.excelColumn > 0 && o.excelColumn < column.excelColumn && !h->isSectionHidden(other))
+                    target = std::max(target, h->visualIndex(other));
+            }
+            if (target >= 0 && h->visualIndex(c) != target + 1)
+                h->moveSection(h->visualIndex(c), h->visualIndex(c) > target ? target + 1 : target);
+        }
     }
 }
 
