@@ -241,18 +241,29 @@ void ExportTest::problemReport()
     QVERIFY(body.contains(QStringLiteral("Фонд А.xlsx")));
     QCOMPARE(body.count(QStringLiteral("Изменение")), 20);  // не больше 20 записей журнала
 
-    const QUrl url = report.mailto(QStringLiteral("bibliohelpers@gmail.com"), 1800);
-    QCOMPARE(url.scheme(), QStringLiteral("mailto"));
-    QCOMPARE(url.path(), QStringLiteral("bibliohelpers@gmail.com"));
-    // «&» и «+» в тексте не ломают ссылку: тема и текст читаются обратно целиком.
-    const QString query = url.query(QUrl::FullyEncoded);
-    const QStringList parts = query.split(QLatin1Char('&'));
-    QCOMPARE(parts.size(), 2);
-    const QString mailBody = QUrl::fromPercentEncoding(parts.at(1).mid(5).toLatin1());
-    QVERIFY(mailBody.startsWith(report.description));
-    QVERIFY(mailBody.size() <= 1800);
-    QVERIFY(mailBody.contains(QStringLiteral("Последние действия")));
-    QCOMPARE(QUrl::fromPercentEncoding(parts.at(0).mid(8).toLatin1()), report.subject());
+    // Письмо: журнал и снимок окна — вложениями, ответ — на указанный адрес.
+    report.contact = QStringLiteral(" reader@example.ru ");
+    report.screenshotPng = QByteArray("\x89PNG fake", 9);
+    bh::core::MailMessage mail = report.toMail(QStringLiteral("service@gmail.com"), QStringLiteral("bibliohelpers@gmail.com"));
+    QCOMPARE(mail.toAddress, QStringLiteral("bibliohelpers@gmail.com"));
+    QCOMPARE(mail.fromAddress, QStringLiteral("service@gmail.com"));
+    QCOMPARE(mail.replyTo, QStringLiteral("reader@example.ru"));
+    QCOMPARE(mail.subject, report.subject());
+    QVERIFY(mail.text.startsWith(QStringLiteral("Связаться: reader@example.ru")));
+    QVERIFY(mail.text.contains(report.description));
+    QCOMPARE(mail.attachments.size(), 2);
+    QCOMPARE(mail.attachments.at(0).fileName, QStringLiteral("journal.txt"));
+    QCOMPARE(QString::fromUtf8(mail.attachments.at(0).data).count(QStringLiteral("Изменение")), 30);
+    QCOMPARE(mail.attachments.at(1).mimeType, QByteArray("image/png"));
+
+    // Телефон — не адрес: без Reply-To. Без галочек — без вложений.
+    report.contact = QStringLiteral("8 900 123-45-67");
+    report.includeScreenshot = false;
+    report.includeDetails = false;
+    mail = report.toMail(QStringLiteral("service@gmail.com"), QStringLiteral("bibliohelpers@gmail.com"));
+    QVERIFY(mail.replyTo.isEmpty());
+    QVERIFY(mail.attachments.isEmpty());
+    report.contact.clear();
 
     report.includeDetails = false;
     QCOMPARE(report.body(), report.description);

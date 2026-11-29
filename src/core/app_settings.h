@@ -39,6 +39,11 @@ QString lastFund();
 QString lastSheet();
 void setLastFund(const QString &path, const QString &sheet = {});  // пусто — забыть
 
+// Название библиотеки для шапки списка на списание, как оно пишется после
+// «по инвентарной книге»: «Победовской библиотеки-фил. №16». Пусто — не задано.
+QString libraryName();
+void setLibraryName(const QString &name);
+
 // Адрес для «Сообщить о проблеме».
 QString supportEmail();
 

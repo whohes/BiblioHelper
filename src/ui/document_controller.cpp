@@ -12,6 +12,7 @@
 #include "fund_table_page.h"
 #include "record_dialog.h"
 #include "withdraw_dialog.h"
+#include "write_off_dialog.h"
 #include "export_dialog.h"
 #include "book_groups_dialog.h"
 #include "problem_report_dialog.h"
@@ -23,6 +24,8 @@
 #include "filter_header_view.h"
 #include "filter_popup.h"
 
+#include <QBuffer>
+#include <QPixmap>
 #include <QCheckBox>
 #include <QCursor>
 #include <QSysInfo>
@@ -35,6 +38,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QApplication>
+#include <QBuffer>
+#include <QPixmap>
 #include <QLocale>
 #include <QMap>
 #include <QScreen>
@@ -328,8 +333,19 @@ void DocumentController::reportProblem()
     report.appVersion = QApplication::applicationVersion();
     report.system = QStringLiteral("%1 (%2)").arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture());
     report.fund = m_originalPath.isEmpty() ? QString() : QFileInfo(m_originalPath).fileName();
-    report.log = m_log.read(20);
+    report.log = m_log.read(200);
+    // Снимок окна — до открытия формы, чтобы на нём было то, о чём пишут.
+    const QPixmap shot = m_window->grab();
+    if (!shot.isNull()) {
+        QBuffer png(&report.screenshotPng);
+        png.open(QIODevice::WriteOnly);
+        shot.save(&png, "PNG");
+    }
     ProblemReportDialog dialog(report, m_window);
+    connect(&dialog, &ProblemReportDialog::sendFinished, this, [this](bool ok, const QString &details) {
+        if (!ok)
+            log(QStringLiteral("error"), QStringLiteral("Сообщение о проблеме не отправлено: %1").arg(details));
+    });
     dialog.exec();
 }
 
@@ -582,14 +598,19 @@ void DocumentController::createReport()
         return;
     }
 
+    // Шапка списка: библиотека (из настроек) и год.
+    WriteOffDialog details(rows.size(), QDate::currentDate().year(), m_window);
+    if (details.exec() != QDialog::Accepted)
+        return;
+
     QDir reports(core::WorkCopies::reportsDirectory());
     reports.mkpath(QStringLiteral("."));
-    const QString suggested = reports.filePath(
-        QStringLiteral("Выбывшие %1.xlsx").arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"))));
+    const QString suggested = reports.filePath(QStringLiteral("Список на списание %1.xlsx")
+                                                   .arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"))));
     QString path = QFileDialog::getSaveFileName(
         m_window,
-        onlySelected ? QStringLiteral("Отчёт по выбранным выбывшим (%1 экз.)").arg(rows.size())
-                     : QStringLiteral("Отчёт по выбывшим (%1 экз.)").arg(rows.size()),
+        onlySelected ? QStringLiteral("Список на списание: выбранные (%1 экз.)").arg(rows.size())
+                     : QStringLiteral("Список на списание (%1 экз.)").arg(rows.size()),
         QDir::cleanPath(suggested), QStringLiteral("Файлы Excel (*.xlsx)"));
     if (path.isEmpty())
         return;
@@ -597,13 +618,13 @@ void DocumentController::createReport()
         path += QStringLiteral(".xlsx");
     if (samePath(path, m_originalPath) || samePath(path, m_workPath)) {
         showError(QStringLiteral("Сформировать Excel"),
-                  QStringLiteral("Этот файл — ваш фонд. Отчёт сохраняется в отдельный файл: выберите другое имя."));
+                  QStringLiteral("Этот файл — ваш фонд. Список сохраняется в отдельный файл: выберите другое имя."));
         return;
     }
 
     core::WithdrawalReport report;
-    report.fundName = QFileInfo(m_originalPath).completeBaseName();
-    report.createdOn = QDate::currentDate();
+    report.libraryName = details.libraryName();
+    report.year = details.year();
     report.records = rows;
     QString error;
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -626,14 +647,14 @@ void DocumentController::createReport()
     QMessageBox box(m_window);
     box.setIcon(QMessageBox::Question);
     box.setWindowTitle(QStringLiteral("Сформировать Excel"));
-    box.setText(QStringLiteral("Excel-файл успешно сформирован: %1 экз.\n%2\n\n"
+    box.setText(QStringLiteral("Список на списание сформирован: %1 экз.\n%2\n\n"
                                "Вы хотите очистить выбывшие экземпляры из текущего рабочего списка?")
                     .arg(reportedIds.size())
                     .arg(QDir::toNativeSeparators(path)));
     auto *clean = box.addButton(QStringLiteral("Да, очистить"), QMessageBox::YesRole);
     auto *keep = box.addButton(QStringLiteral("Нет, оставить"), QMessageBox::NoRole);
     box.setDefaultButton(keep);
-    auto *openCheck = new QCheckBox(QStringLiteral("Открыть отчёт"), &box);
+    auto *openCheck = new QCheckBox(QStringLiteral("Открыть список"), &box);
     box.setCheckBox(openCheck);
     box.exec();
     if (openCheck->isChecked())

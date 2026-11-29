@@ -19,6 +19,7 @@ const char kLastSheet[] = "files/lastSheet";
 const char kOfferBooks[] = "settings/offerBookGroups";
 const char kCheckUpdates[] = "settings/checkUpdates";
 const char kLastUpdateCheck[] = "updates/lastCheck";
+const char kLibraryName[] = "settings/libraryName";
 
 } // namespace
 
@@ -116,6 +117,20 @@ void setLastFund(const QString &path, const QString &sheet)
     }
     settings.setValue(QLatin1String(kLastFund), path);
     settings.setValue(QLatin1String(kLastSheet), sheet);
+}
+
+QString libraryName()
+{
+    return QSettings().value(QLatin1String(kLibraryName)).toString().simplified();
+}
+
+void setLibraryName(const QString &name)
+{
+    QSettings settings;
+    if (name.simplified().isEmpty())
+        settings.remove(QLatin1String(kLibraryName));
+    else
+        settings.setValue(QLatin1String(kLibraryName), name.simplified());
 }
 
 QString supportEmail()

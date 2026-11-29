@@ -50,10 +50,10 @@ void replaceSheetData(pugi::xml_node worksheet, const QVector<QStringList> &rows
 // если автофильтр начинается в строке headerRow или следующей. Возвращает true, если изменён.
 bool extendAutoFilter(pugi::xml_node worksheet, int headerRow, int lastColumn);
 
-// Оформление нового отчёта для печати и работы: альбомная страница A4
-// по ширине листа, закреплённые строки сверху (до headerRow включительно),
-// автофильтр на диапазоне filterRef («A4:G120»; пусто — без фильтра).
-void setReportLayout(pugi::xml_node worksheet, int headerRow, const QString &filterRef);
+// Оформление нового отчёта для печати и работы: страница A4 (альбомная
+// или книжная) по ширине листа, закреплённые строки сверху (до headerRow
+// включительно), автофильтр на диапазоне filterRef («A4:G120»; пусто — без фильтра).
+void setReportLayout(pugi::xml_node worksheet, int headerRow, const QString &filterRef, bool landscape = true);
 
 // Номер столбца по буквам: «A» → 1, «$AB» → 28.
 int columnNumber(const QString &letters);

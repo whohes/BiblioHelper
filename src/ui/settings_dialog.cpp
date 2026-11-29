@@ -65,6 +65,15 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     section(QStringLiteral("Размер интерфейса"), scaleRow,
             QStringLiteral("Крупнее — удобнее читать. Изменится после перезапуска программы."));
 
+    m_library = new QLineEdit(AppSettings::libraryName(), this);
+    m_library->setPlaceholderText(QStringLiteral("Например: Победовской библиотеки-фил. №16"));
+    m_library->setCursorPosition(0);
+    auto *libraryRow = new QHBoxLayout;
+    libraryRow->addWidget(m_library, 1);
+    section(QStringLiteral("Библиотека"), libraryRow,
+            QStringLiteral("Пишется в шапке списка на списание: «Список литературы на списание по инвентарной "
+                           "книге <название> 2026». Укажите так, как это должно читаться в шапке."));
+
     auto *folderRow = new QHBoxLayout;
     m_folder = new QLineEdit(QDir::toNativeSeparators(AppSettings::dataRoot()), this);
     m_folder->setCursorPosition(0);
@@ -134,6 +143,7 @@ bool SettingsDialog::apply()
     AppSettings::setDataRoot(folder);
     if (!folder.isEmpty())
         QDir().mkpath(folder);
+    AppSettings::setLibraryName(m_library->text());
     AppSettings::setKeepSaveBackups(m_keep->value());
     AppSettings::setOfferBookGroupsAfterImport(m_offerBooks->isChecked());
     AppSettings::setCheckUpdates(m_checkUpdates->isChecked());
