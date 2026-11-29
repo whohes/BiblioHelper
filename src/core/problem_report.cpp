@@ -50,20 +50,34 @@ QString ProblemReport::body() const
     return buildBody(*this, 20);
 }
 
-QUrl ProblemReport::mailto(const QString &email, int maxBodyChars) const
+QString ProblemReport::logText(int maxEntries) const
 {
-    int lines = 20;
-    QString text = buildBody(*this, lines);
-    while (text.size() > maxBodyChars && lines > 0)
-        text = buildBody(*this, --lines);
-    if (text.size() > maxBodyChars)
-        text = text.left(maxBodyChars - 1) + QStringLiteral("…");
-    auto encode = [](const QString &s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); };
-    QUrl url;
-    url.setScheme(QStringLiteral("mailto"));
-    url.setPath(email);
-    url.setQuery(QStringLiteral("subject=%1&body=%2").arg(encode(subject()), encode(text)), QUrl::StrictMode);
-    return url;
+    QString text;
+    const int n = std::min(maxEntries, int(log.size()));
+    for (int i = 0; i < n; ++i)
+        text += logLine(log.at(i)) + QLatin1Char('\n');
+    return text;
+}
+
+MailMessage ProblemReport::toMail(const QString &from, const QString &to) const
+{
+    MailMessage mail;
+    mail.fromAddress = from;
+    mail.fromName = QStringLiteral("BiblioHelper");
+    mail.toAddress = to;
+    mail.subject = subject();
+    const QString who = contact.trimmed();
+    if (looksLikeEmail(who))
+        mail.replyTo = who;
+    mail.text = body();
+    if (!who.isEmpty())
+        mail.text = QStringLiteral("Связаться: %1\n\n").arg(who) + mail.text;
+    if (includeDetails && !log.isEmpty())
+        mail.attachments.push_back({QStringLiteral("journal.txt"), QByteArrayLiteral("text/plain; charset=UTF-8"),
+                                    QByteArray("\xEF\xBB\xBF") + logText().toUtf8()});
+    if (includeScreenshot && !screenshotPng.isEmpty())
+        mail.attachments.push_back({QStringLiteral("screenshot.png"), QByteArrayLiteral("image/png"), screenshotPng});
+    return mail;
 }
 
 } // namespace bh::core

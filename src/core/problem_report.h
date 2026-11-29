@@ -1,9 +1,10 @@
 #pragma once
 
 #include "action_log.h"
+#include "mail_message.h"
 
 #include <QString>
-#include <QUrl>
+#include <QByteArray>
 #include <QVector>
 
 namespace bh::core {
@@ -16,14 +17,19 @@ struct ProblemReport
     QString appVersion;
     QString system;      // «Windows 7 Service Pack 1 (6.1)»
     QString fund;        // имя открытого файла фонда
+    QString contact;     // как связаться с человеком (почта или телефон), необязательно
     QVector<LogEntry> log;  // новые первыми
+    QByteArray screenshotPng;  // снимок окна программы, пусто — без него
     bool includeDetails = true;
+    bool includeScreenshot = true;
 
     QString subject() const;
     QString body() const;
-    // mailto: с темой и текстом. Почтовые программы Windows не принимают
-    // слишком длинные ссылки, поэтому журнал укорачивается до maxBodyChars.
-    QUrl mailto(const QString &email, int maxBodyChars = 1800) const;
+    // Журнал целиком (до 200 записей) — вложение journal.txt.
+    QString logText(int maxEntries = 200) const;
+    // Готовое письмо: текст, журнал и снимок окна вложениями (если отмечены).
+    // Если contact похож на адрес почты, ответ «Ответить» пойдёт на него.
+    MailMessage toMail(const QString &from, const QString &to) const;
 };
 
 } // namespace bh::core
