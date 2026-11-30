@@ -158,10 +158,27 @@ jobs:
           if ("${{ github.ref_type }}" -eq 'tag' -and "${{ github.ref_name }}" -ne $tag) {
             throw "Тег ${{ github.ref_name }} не совпадает с версией $env:VERSION в CMakeLists.txt"
           }
+          # Копия установщика с постоянным именем: на неё ведёт кнопка на сайте
+          # (releases/latest/download/BiblioHelper-setup.exe). Программа сама
+          # обновляется по файлу с номером версии, он загружается первым.
+          $setup = (Get-ChildItem installer-out\*.exe | Select-Object -First 1).FullName
+          New-Item -ItemType Directory -Force site-out | Out-Null
+          $stable = Join-Path (Resolve-Path site-out) 'BiblioHelper-setup.exe'
+          Copy-Item $setup $stable
           gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { "Версия $tag уже выпущена"; exit 0 }
-          gh release create $tag (Get-ChildItem installer-out\*.exe).FullName `
+          if ($LASTEXITCODE -eq 0) {
+            # Версия уже выпущена: добавляем копию для сайта, если её ещё нет.
+            $names = gh release view $tag --json assets --jq '.assets[].name'
+            if ($names -notcontains 'BiblioHelper-setup.exe') {
+              gh release upload $tag $stable
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            "Версия $tag уже выпущена"; exit 0
+          }
+          gh release create $tag $setup `
             --target $env:GITHUB_SHA --title "BiblioHelper $env:VERSION" --notes-file RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag $stable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # Быстрая проверка, что код собирается и на Linux (системный Qt 5.15).

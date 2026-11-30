@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>BiblioHelper — скачать программу</title>
+<meta name="description" content="BiblioHelper — программа для учёта книжного фонда библиотеки. Скачать последнюю версию для Windows.">
+<link rel="icon" href="icon.png">
+<style>
+  * { box-sizing: border-box; }
+  html { font-size: 22px; }
+  body {
+    margin: 0;
+    background: #f4f1ea;
+    color: #1f1f1f;
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    line-height: 1.55;
+  }
+  .page { max-width: 900px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { text-align: center; margin-bottom: 28px; }
+  header img { width: 112px; height: 112px; }
+  h1 { font-size: 2.4rem; margin: 8px 0 4px; }
+  .lead { font-size: 1.25rem; margin: 0; }
+  h2 { font-size: 1.6rem; margin: 0 0 16px; }
+  section {
+    background: #fff;
+    border: 2px solid #ddd6c6;
+    border-radius: 16px;
+    padding: 28px 32px;
+    margin-bottom: 28px;
+  }
+  .download { text-align: center; border-color: #2a6f3e; }
+  .button {
+    display: inline-block;
+    background: #2a7d46;
+    color: #fff;
+    text-decoration: none;
+    font-size: 1.7rem;
+    font-weight: bold;
+    padding: 26px 48px;
+    border-radius: 14px;
+    border: 4px solid #1c5a31;
+    box-shadow: 0 6px 0 #164826;
+  }
+  .button:hover, .button:focus { background: #23693a; outline: 4px solid #f2b705; outline-offset: 4px; }
+  .button .arrow { font-size: 2rem; vertical-align: -0.1em; margin-right: 10px; }
+  .version { font-size: 1.1rem; color: #444; margin: 22px 0 0; }
+  .note { font-size: 1rem; color: #555; }
+  ol.steps { padding-left: 0; list-style: none; margin: 0; counter-reset: step; }
+  ol.steps > li {
+    counter-increment: step;
+    position: relative;
+    padding: 0 0 22px 76px;
+    min-height: 60px;
+  }
+  ol.steps > li::before {
+    content: counter(step);
+    position: absolute; left: 0; top: -4px;
+    width: 56px; height: 56px; line-height: 56px;
+    border-radius: 50%;
+    background: #2a7d46; color: #fff;
+    text-align: center; font-weight: bold; font-size: 1.5rem;
+  }
+  ol.steps > li:last-child { padding-bottom: 0; }
+  b.btn {
+    display: inline-block;
+    border: 2px solid #8a8a8a;
+    background: #efefef;
+    border-radius: 6px;
+    padding: 0 10px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .warn {
+    background: #fff7d6;
+    border-left: 8px solid #f2b705;
+    padding: 14px 18px;
+    margin: 12px 0 0;
+    border-radius: 8px;
+  }
+  ul.plain { padding-left: 1.2em; margin: 0; }
+  ul.plain li { margin-bottom: 14px; }
+  a { color: #1a55a6; }
+  .mail { font-size: 1.25rem; font-weight: bold; word-break: break-all; }
+  footer { text-align: center; color: #666; font-size: 0.9rem; }
+  @media (max-width: 600px) {
+    html { font-size: 19px; }
+    section { padding: 22px 18px; }
+    .button { padding: 22px 24px; font-size: 1.4rem; }
+    ol.steps > li { padding-left: 66px; }
+    b.btn { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <img src="icon.png" alt="">
+    <h1>BiblioHelper</h1>
+    <p class="lead">Программа для учёта книжного фонда библиотеки</p>
+  </header>
+
+  <section class="download">
+    <h2>Скачать программу</h2>
+    <a class="button" id="download"
+       href="https://github.com/whohes/BiblioHelper/releases/latest/download/BiblioHelper-setup.exe">
+      <span class="arrow">&#8681;</span>Скачать BiblioHelper
+    </a>
+    <p class="version"><span id="version">Всегда самая новая версия.</span><br>Для Windows 7, 8, 10 и 11.</p>
+    <p class="note">Это бесплатно. Регистрироваться никуда не нужно.</p>
+  </section>
+
+  <section>
+    <h2>Как установить</h2>
+    <ol class="steps">
+      <li>Нажмите большую зелёную кнопку <b>«Скачать BiblioHelper»</b> выше.
+        Файл скачается на компьютер.
+        <div class="warn">Если браузер спросит, что сделать с файлом, нажмите
+          <b class="btn">Сохранить</b>. Если пишет, что файл «скачивают редко»,
+          нажмите <b class="btn">Сохранить</b> или <b class="btn">Всё равно сохранить</b>.</div>
+      </li>
+      <li>Откройте скачанный файл. Он внизу или вверху окна браузера, а ещё
+        в папке <b>«Загрузки»</b>. Файл называется <b>BiblioHelper…setup</b>.</li>
+      <li>Windows может спросить, запускать ли программу:
+        <ul class="plain" style="margin-top:10px">
+          <li>окно «Предупреждение системы безопасности»: нажмите <b class="btn">Запустить</b>;</li>
+          <li>синее окно «Windows защитил ваш компьютер»: нажмите
+            <b>«Подробнее»</b>, затем <b class="btn">Выполнить в любом случае</b>.</li>
+        </ul>
+      </li>
+      <li>В окне установки нажмите <b class="btn">Далее</b> (или <b class="btn">Установить</b>),
+        а в конце <b class="btn">Завершить</b>.
+        Пароль администратора не нужен.</li>
+      <li>Готово! На рабочем столе появится значок <b>BiblioHelper</b>.
+        Программа также есть в меню <b>«Пуск»</b>.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Если программа сломалась</h2>
+    <ul class="plain">
+      <li><b>Не волнуйтесь: ваши файлы Excel не пропадут.</b> Программа хранит
+        их резервные копии в папке <b>«Документы» → «BiblioHelper» → «Резервные копии»</b>.</li>
+      <li>Зайдите на эту страницу, скачайте программу заново и установите
+        так же, как в первый раз. Удалять старую версию не нужно:
+        новая установится поверх.</li>
+      <li>Если программа пишет вверху на <b>жёлтой полосе</b>, что вышла новая
+        версия, нажмите на ней кнопку <b class="btn">Обновить</b>. Новая версия скачается и установится сама.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Нужна помощь?</h2>
+    <p style="margin-top:0">В программе нажмите кнопку <b class="btn">Сообщить о проблеме…</b>
+      и опишите, что случилось. Или напишите письмо:</p>
+    <p class="mail"><a href="mailto:bibliohelpers@gmail.com">bibliohelpers@gmail.com</a></p>
+  </section>
+
+  <footer>
+    <p>Все версии программы: <a href="https://github.com/whohes/BiblioHelper/releases">список версий</a></p>
+  </footer>
+
+</div>
+
+<script>
+// Узнаём номер новой версии и точную ссылку на установщик.
+// Если не получилось, кнопка всё равно ведёт на последнюю версию.
+(function () {
+  if (!window.XMLHttpRequest) return;
+  var months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
+                'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', 'https://api.github.com/repos/whohes/BiblioHelper/releases/latest');
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState !== 4 || xhr.status !== 200) return;
+    var release;
+    try { release = JSON.parse(xhr.responseText); } catch (e) { return; }
+    var assets = release.assets || [];
+    var setup = null;
+    for (var i = 0; i < assets.length; i++) {
+      var name = String(assets[i].name || '');
+      if (/setup\.exe$/i.test(name)) { setup = assets[i]; break; }
+    }
+    if (!setup) return;
+    document.getElementById('download').href = setup.browser_download_url;
+    var version = String(release.tag_name || '').replace(/^v/i, '');
+    var text = 'Версия ' + version;
+    var d = new Date(release.published_at);
+    if (!isNaN(d.getTime()))
+      text += ' от ' + d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear() + ' г.';
+    if (setup.size)
+      text += ', ' + (setup.size / 1048576).toFixed(0) + ' МБ';
+    var el = document.getElementById('version');
+    if ('textContent' in el) el.textContent = text + '.'; else el.innerText = text + '.';
+  };
+  xhr.send();
+})();
+</script>
+</body>
+</html>
